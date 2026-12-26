@@ -89,7 +89,8 @@ fn find_disk_for_path<'a>(disks: impl Iterator<Item = &'a Disk>, path: &Path) ->
 /// ```
 pub fn get_disk_space(path: &Path) -> io::Result<DiskSpace> {
 	// Get all mounted disks
-	let disks = Disks::new_with_refreshed_list();
+	let disks = Disks::new_with_refreshed_list()
+		.map_err(|e| io::Error::other(format!("Failed to list disks: {e:?}")))?;
 
 	// Canonicalize the path to resolve symlinks and make it absolute
 	let canonical_path = path.canonicalize()?;
