@@ -39,8 +39,8 @@ jobs:
 
       - name: Check for release-worthy changes
         id: check_changes
-        # git-cliff outputs ### section headers only when there are matching
-        # commits (## headers are always output, so we check for ### specifically)
+        # git-cliff outputs ### section headers only when there are matching commits
+        # (## [unreleased] header is always output, so we check for ### specifically)
         # A "bump:" footer forces a release regardless
         run: |
           if echo "${{ steps.changelog.outputs.content }}" | grep -q '###'; then
