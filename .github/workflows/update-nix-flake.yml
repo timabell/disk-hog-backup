@@ -1,8 +1,7 @@
 name: update-nix-flake
 
 on:
-  release:
-    types: [published]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -13,12 +12,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout nix branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: nix
 
       - name: Run updater
         run: python3 update.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Commit and push if changed
         run: |

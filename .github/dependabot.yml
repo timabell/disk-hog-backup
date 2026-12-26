@@ -18,6 +18,6 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      github-actions-dependencies:
+      github-actions:
         patterns:
           - "*"
