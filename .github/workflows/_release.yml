@@ -16,7 +16,7 @@ jobs:
     permissions:
       contents: write
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
@@ -28,7 +28,7 @@ jobs:
         args: --latest --strip header
 
     - name: Download Builds
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
       with:
         pattern: disk-hog-backup-*
         path: artifacts
@@ -40,7 +40,7 @@ jobs:
         sha256sum disk-hog-backup-* > SHA256SUMS.txt
 
     - name: Create Release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ inputs.release_tag }}
         name: ${{ inputs.release_tag }}
