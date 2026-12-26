@@ -72,14 +72,14 @@ fn test_metadata_preserved() -> io::Result<()> {
 	}
 
 	// Set modification time on all platforms
-	filetime::set_file_mtime(
+	fs::set_times(
 		&source_file_path,
-		filetime::FileTime::from_system_time(thirty_seconds_ago),
+		fs::FileTimes::new().set_modified(thirty_seconds_ago),
 	)?;
 
 	// Get original metadata for later comparison
 	let original_metadata = fs::metadata(&source_file_path)?;
-	let original_mtime = filetime::FileTime::from_last_modification_time(&original_metadata);
+	let original_mtime = original_metadata.modified()?;
 
 	// Create backup destination
 	let backup_root = create_tmp_folder("backups_meta")?;
@@ -104,7 +104,7 @@ fn test_metadata_preserved() -> io::Result<()> {
 
 	// Compare metadata
 	let backup_metadata = fs::metadata(&backed_up_file)?;
-	let backup_mtime = filetime::FileTime::from_last_modification_time(&backup_metadata);
+	let backup_mtime = backup_metadata.modified()?;
 
 	// Verify modification time is preserved
 	assert_eq!(

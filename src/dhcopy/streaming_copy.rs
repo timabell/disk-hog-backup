@@ -366,33 +366,10 @@ fn copy_file_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> 
 	}
 
 	// Copy file timestamps
-	#[cfg(unix)]
-	{
-		use std::os::unix::fs::MetadataExt;
-		let atime = filetime::FileTime::from_unix_time(
-			src_metadata.atime(),
-			src_metadata.atime_nsec() as u32,
-		);
-		let mtime = filetime::FileTime::from_unix_time(
-			src_metadata.mtime(),
-			src_metadata.mtime_nsec() as u32,
-		);
-		filetime::set_file_times(dst_path, atime, mtime)?;
-	}
-
-	#[cfg(windows)]
-	{
-		use std::os::windows::fs::MetadataExt;
-		let last_write_time = src_metadata.last_write_time();
-		let last_access_time = src_metadata.last_access_time();
-		let creation_time = src_metadata.creation_time();
-
-		// Convert Windows time to FileTime
-		let mtime = filetime::FileTime::from_windows_file_time(last_write_time);
-		let atime = filetime::FileTime::from_windows_file_time(last_access_time);
-
-		filetime::set_file_times(dst_path, atime, mtime)?;
-	}
+	let times = fs::FileTimes::new()
+		.set_accessed(src_metadata.accessed()?)
+		.set_modified(src_metadata.modified()?);
+	fs::set_times(dst_path, times)?;
 
 	Ok(())
 }
