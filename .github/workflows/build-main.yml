@@ -1,8 +1,8 @@
-name: build-main
+name: Build Main
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
 
 # Prevent concurrent releases racing to create the same version tag
 concurrency:
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       should_release: ${{ steps.check_changes.outputs.should_release }}
-      tag: ${{ steps.version_outputs.outputs.tag }}
+      release_tag: ${{ steps.version_outputs.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,7 +67,7 @@ jobs:
     needs: check-release
     uses: ./.github/workflows/_ci.yml
     with:
-      release_tag: ${{ needs.check-release.outputs.tag }}
+      release_tag: ${{ needs.check-release.outputs.release_tag }}
 
   create-tag:
     needs: [check-release, ci]
@@ -82,15 +82,15 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag ${{ needs.check-release.outputs.tag }}
-          git push origin ${{ needs.check-release.outputs.tag }}
+          git tag ${{ needs.check-release.outputs.release_tag }}
+          git push origin ${{ needs.check-release.outputs.release_tag }}
 
   release:
     needs: [check-release, ci, create-tag]
     if: needs.check-release.outputs.should_release == 'true'
     uses: ./.github/workflows/_release.yml
     with:
-      release_tag: ${{ needs.check-release.outputs.tag }}
+      release_tag: ${{ needs.check-release.outputs.release_tag }}
 
   # Called directly: releases made with GITHUB_TOKEN don't trigger `release` events
   update-nix-flake:

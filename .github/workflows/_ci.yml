@@ -72,7 +72,7 @@ jobs:
     - name: Build
       run: cargo build --target ${{ matrix.target }} --release
     - name: Test
-      run: cargo test --verbose --release
+      run: cargo test --verbose --release --no-fail-fast
     - name: Package Binary
       shell: bash
       run: |
