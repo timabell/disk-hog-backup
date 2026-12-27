@@ -1665,7 +1665,11 @@ fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::er
 		Path::new(&source).join("elsewhere/after.txt"),
 	)?;
 
-	run_backup_at(&source, &backup_root, "2026-01-03T10:00:00Z").success();
+	let output = run_backup_at(&source, &backup_root, "2026-01-03T10:00:00Z")
+		.success()
+		.get_output()
+		.clone();
+	let stderr = String::from_utf8_lossy(&output.stderr);
 
 	let first_set = Path::new(&backup_root).join("dhb-set-20260101-100000");
 	let third_set = Path::new(&backup_root).join("dhb-set-20260103-100000");
@@ -1680,5 +1684,24 @@ fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::er
 		"Moved file found in older set should be hardlinked"
 	);
 
+	// Output should say which set it linked from
+	let pic_line = stderr
+		.lines()
+		.find(|l| l.contains("Hardlinked:") && l.contains("pic.jpg"))
+		.unwrap_or_else(|| panic!("No hardlink line for pic.jpg in:\n{}", stderr));
+	assert!(
+		pic_line.contains("dhb-set-20260101-100000"),
+		"Hardlink output should name the source set: {}",
+		pic_line
+	);
+	let moved_line = stderr
+		.lines()
+		.find(|l| l.contains("Hardlinked:") && l.contains("after.txt"))
+		.unwrap_or_else(|| panic!("No hardlink line for after.txt in:\n{}", stderr));
+	assert!(
+		moved_line.contains("dhb-set-20260101-100000"),
+		"Hardlink output should name the source set: {}",
+		moved_line
+	);
 	Ok(())
 }

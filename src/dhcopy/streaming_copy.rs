@@ -228,23 +228,26 @@ pub fn copy_file_with_streaming(
 	context.stats.clear_progress_line();
 	if let Some(found) = &moved_from {
 		eprintln!(
-			"  Hardlinked: {} (same content as {}, MD5: {})",
+			"  Hardlinked: {} (same content as {}/{}, MD5: {})",
 			dst_path.display(),
+			found.set_name(),
 			found.rel_path.display(),
 			format_md5_hash(src_hash)
 		);
-	} else if hardlinked {
+	} else if hardlinked && let Some(prev) = &existing_file {
 		eprintln!(
-			"  Hardlinked: {} (MD5: {})",
+			"  Hardlinked: {} (from {}, MD5: {})",
 			dst_path.display(),
+			prev.set_name(),
 			format_md5_hash(src_hash)
 		);
 	} else if let Some(prev) = &existing_file {
 		eprintln!(
-			"  Copied: {} (MD5 changed: {} -> {})",
+			"  Copied: {} (MD5 changed: {} -> {}, compared with {})",
 			dst_path.display(),
 			format_md5_hash(prev.md5),
-			format_md5_hash(src_hash)
+			format_md5_hash(src_hash),
+			prev.set_name()
 		);
 	} else {
 		eprintln!(
