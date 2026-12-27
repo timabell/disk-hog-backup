@@ -890,6 +890,12 @@ fn test_backup_stats_functionality() -> io::Result<()> {
 		.unwrap()
 		.replace_all(&normalized, "${1}X.X XB");
 
+	// Normalize the host name (depends on the machine running the tests)
+	let host_name = sysinfo::System::host_name()
+		.ok()
+		.unwrap_or_else(|| "unknown".to_string());
+	let normalized = normalized.replace(&format!("\nHost: {}\n", host_name), "\nHost: HOSTNAME\n");
+
 	// Normalize backup disk details (depend on the machine running the tests)
 	let normalized = Regex::new(r"(?m)^(  (?:Device|Mount point|Filesystem|UUID|Label):\s+).*$")
 		.unwrap()
@@ -918,6 +924,7 @@ Time format: HH:MM:SS.mmm
 Sizes: bytes (with human-readable shown)
 
 Session ID: dhb-set-YYYYMMDD-HHMMSS
+Host: HOSTNAME
 
 Time:
   Started:  YYYY-MM-DD HH:MM:SS.mmm UTC

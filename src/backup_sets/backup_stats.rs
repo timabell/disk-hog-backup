@@ -47,6 +47,8 @@ struct BackupStatsInner {
 	output_dir: PathBuf,
 	/// Session ID used for naming the stats file (e.g., "dhb-set-20260329-084109")
 	session_id: String,
+	/// Name of the machine that ran the backup, if it could be determined
+	host_name: Option<String>,
 
 	// Pipeline timing (nanoseconds) - cumulative across all files
 	reader_io_nanos: AtomicU64,
@@ -139,6 +141,7 @@ impl BackupStats {
 				sparse_hole_bytes: AtomicU64::new(0),
 				output_dir,
 				session_id: session_id.to_string(),
+				host_name: sysinfo::System::host_name().ok(),
 
 				// Pipeline timing
 				reader_io_nanos: AtomicU64::new(0),
@@ -497,6 +500,10 @@ impl BackupStats {
 			"Sizes: bytes (with human-readable shown)".to_string(),
 			String::new(),
 			format!("Session ID: {}", self.inner.session_id),
+			format!(
+				"Host: {}",
+				self.inner.host_name.as_deref().unwrap_or("unknown")
+			),
 			String::new(),
 			"Time:".to_string(),
 			format!(
@@ -1160,6 +1167,10 @@ mod tests {
 		// Verify key sections exist
 		assert!(contents.contains("Backup Summary"));
 		assert!(contents.contains("Session ID: dhb-set-20250929-131320"));
+		let expected_host = sysinfo::System::host_name()
+			.ok()
+			.unwrap_or_else(|| "unknown".to_string());
+		assert!(contents.contains(&format!("\nHost: {}\n", expected_host)));
 		assert!(contents.contains("Time:"));
 		assert!(contents.contains("Backup Set Stats:"));
 		assert!(contents.contains("I/O:"));
