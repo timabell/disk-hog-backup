@@ -5,12 +5,12 @@
 
   outputs = { self, nixpkgs }:
     let
-      version = "0.9.4";
+      version = "0.10.0";
 
       assets = {
         x86_64-linux = {
           name = "disk-hog-backup-linux-x86_64.tar.gz";
-          sha256 = "cb19bde9353f321df41aa04e34a1d4a5b59d813b84967f36e3836f2c986e4902";
+          sha256 = "4cc499d9c3bcc82bb622e310ef9a9fe5647833a55dada77855e07b70d9178647";
         };
       };
 
