@@ -66,6 +66,10 @@ impl BackupContext {
 		}
 	}
 
+	pub fn md5_store_estimated_size(&self) -> u64 {
+		self.new_md5_store.estimated_size()
+	}
+
 	pub fn save_md5_store(&self) -> io::Result<()> {
 		self.new_md5_store.save()
 	}
@@ -84,56 +88,94 @@ impl BackupContext {
 	}
 }
 
-/// Ensure sufficient disk space is available before copying a file.
-/// If auto-delete is enabled and space is insufficient, deletes one old backup set
-/// using weighted random selection.
+/// Space kept free beyond what is about to be written, for directory
+/// entries, filesystem metadata and block rounding.
+const SPACE_HEADROOM: u64 = 64 * 1024 * 1024;
+
+/// Free space on the backup disk.
+/// For testing, set DHB_TEST_AVAILABLE_BYTES to pretend only that many bytes are free.
+fn available_space(backup_root: &Path) -> io::Result<u64> {
+	if let Ok(bytes) = std::env::var("DHB_TEST_AVAILABLE_BYTES")
+		&& let Ok(bytes) = bytes.parse()
+	{
+		return Ok(bytes);
+	}
+	Ok(crate::disk_space::get_disk_space(backup_root)?.available)
+}
+
+/// Make room for `bytes` about to be written to the backup disk by deleting
+/// old backup sets (weighted random, see set_manager) until there is enough
+/// space. Never deletes the current set or the most recent complete one.
 ///
-/// Protects backup sets in `exclude_from_deletion` from being deleted.
+/// Fails if the data can't fit and there is nothing left to delete, rather
+/// than carrying on to a confusing "no space left" error mid-write.
 ///
 /// See doc/adr/0004-automatic-space-management-and-testing-strategy.md
-fn ensure_space_for_file(
-	file_size: u64,
+pub fn ensure_space(
+	bytes: u64,
 	backup_root: &Path,
-	exclude_from_deletion: &[&Path],
+	current_backup_set: &Path,
 	context: &mut BackupContext,
 ) -> io::Result<()> {
 	use crate::backup_sets::set_manager;
-	use crate::disk_space;
 
-	// Get available space on the destination
-	let available = disk_space::get_disk_space(backup_root)?.available;
+	let wanted = bytes.saturating_add(SPACE_HEADROOM);
+	loop {
+		let available = available_space(backup_root)?;
+		if available >= wanted {
+			return Ok(());
+		}
 
-	// Check if there's enough space for this file
-	if available < file_size {
-		// Insufficient space - need to delete one old backup
 		context.stats.clear_progress_line();
 		eprintln!(
-			"⚠️ Insufficient space for file (need {}, have {}), auto-deleting old backup...",
-			bytesize::ByteSize(file_size),
+			"⚠️ Low space on backup disk (need {} plus {} headroom, have {}), auto-deleting old backup...",
+			bytesize::ByteSize(bytes),
+			bytesize::ByteSize(SPACE_HEADROOM),
 			bytesize::ByteSize(available)
 		);
 
-		// List backup sets and select one to delete using weighted random
+		let most_recent = context.existing_sets.most_recent().map(Path::to_path_buf);
+		let mut exclude: Vec<&Path> = vec![current_backup_set];
+		if let Some(prev) = &most_recent {
+			exclude.push(prev.as_path());
+		}
 		let sets = set_manager::list_backup_sets(backup_root)?;
 		let mut rng = rand::rng();
-		let to_delete =
-			set_manager::select_set_to_delete(&sets, &mut rng, 2.0, exclude_from_deletion);
+		let to_delete = set_manager::select_set_to_delete(&sets, &mut rng, 2.0, &exclude)?;
 
-		// Delete the selected set
-		if let Some(set) = to_delete {
-			eprintln!("🗑️ Deleting backup set: {}", set.name);
-			set_manager::delete_backup_set(&set.path)?;
-			context.stats.add_deleted_set(set.name.clone());
-			context.existing_sets.remove_set(&set.path);
-			eprintln!("Deleted backup set, resuming copy...");
-		} else {
-			eprintln!("❌ Warning: Could not delete any backup sets (preserving last backup)");
-		}
+		let Some(set) = to_delete else {
+			let kept = most_recent
+				.as_deref()
+				.and_then(Path::file_name)
+				.map(|n| n.to_string_lossy().to_string())
+				.unwrap_or_default();
+			if available >= bytes {
+				// Only the headroom is short; it may still fit
+				eprintln!(
+					"❌ Warning: No backup sets left to auto-delete (keeping most recent {}), continuing",
+					kept
+				);
+				context.stats.update_progress_display();
+				return Ok(());
+			}
+			return Err(io::Error::new(
+				io::ErrorKind::StorageFull,
+				format!(
+					"Backup disk is full: need {}, have {}, and auto-delete has no backup sets left to delete (the most recent set {} is always kept)",
+					bytesize::ByteSize(bytes),
+					bytesize::ByteSize(available),
+					kept
+				),
+			));
+		};
 
+		eprintln!("🗑️ Deleting backup set: {}", set.name);
+		set_manager::delete_backup_set(&set.path)?;
+		context.stats.add_deleted_set(set.name.clone());
+		context.existing_sets.remove_set(&set.path);
+		eprintln!("Deleted backup set {}", set.name);
 		context.stats.update_progress_display();
 	}
-
-	Ok(())
 }
 
 struct StreamPipelineArgs<'a> {
@@ -172,23 +214,22 @@ pub fn copy_file_with_streaming(
 	};
 	let file_size = src_metadata.len();
 
-	// Just-in-time space check if auto-delete is enabled
-	if config.options.auto_delete {
-		let backup_root_path = Path::new(config.backup_root);
-
-		// Build list of backups to exclude from deletion:
-		// 1. Current in-progress backup
-		// 2. Most recent complete backup
-		let most_recent = context.existing_sets.most_recent().map(Path::to_path_buf);
-		let mut exclude: Vec<&Path> = vec![current_backup_set];
-		if let Some(prev) = &most_recent {
-			exclude.push(prev.as_path());
-		}
-
-		ensure_space_for_file(file_size, backup_root_path, &exclude, context)?;
+	// Just-in-time space check. Unchanged files are hardlinked without
+	// writing any data, so don't delete sets to make room for them.
+	// Done before the lookup below as it may remove sets from the index.
+	if config.options.auto_delete
+		&& !get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets).1
+	{
+		ensure_space(
+			file_size,
+			Path::new(config.backup_root),
+			current_backup_set,
+			context,
+		)?;
 	}
 
-	let existing_file = get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets);
+	let (existing_file, _) =
+		get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets);
 	let existing_path = existing_file.as_ref().map(ExistingSetFile::full_path);
 
 	let (outcome, src_hash) = stream_with_unified_pipeline(StreamPipelineArgs {
@@ -282,12 +323,13 @@ pub fn copy_file_with_streaming(
 
 // An existing copy of the file at the same relative path, from any set.
 // Prefers a version whose size and mtime match the source so the MD5 can be
-// skipped; otherwise any version, to compare against after hashing.
+// skipped (returned with `true`); otherwise any version, to compare against
+// after hashing.
 fn get_matching_existing_file<'a>(
 	rel_path: &Path,
 	src_metadata: &fs::Metadata,
 	existing_sets: &'a ExistingSets,
-) -> Option<ExistingSetFile<'a>> {
+) -> (Option<ExistingSetFile<'a>>, bool) {
 	let mut fallback = None;
 	for prev in existing_sets.find_by_path(rel_path) {
 		let Ok(prev_metadata) = prev.full_path().metadata() else {
@@ -299,11 +341,11 @@ fn get_matching_existing_file<'a>(
 		if prev_metadata.len() == src_metadata.len()
 			&& files_match_by_mtime(src_metadata, &prev_metadata)
 		{
-			return Some(prev);
+			return (Some(prev), true);
 		}
 		fallback.get_or_insert(prev);
 	}
-	fallback
+	(fallback, false)
 }
 
 // Check if modification times match
