@@ -2,7 +2,7 @@ use md5::Context as Md5Context;
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 pub struct Md5Store {
@@ -105,7 +105,7 @@ impl Md5Store {
 
 	pub fn save(&self) -> io::Result<()> {
 		let md5_file_path = self.output_dir.join(format!("{}.md5", self.session_id));
-		let mut file = File::create(&md5_file_path)?;
+		let mut file = BufWriter::new(File::create(&md5_file_path)?);
 
 		let mut entries: Vec<(&PathBuf, &[u8; 16])> = self.hashes.iter().collect();
 		entries.sort_by(|a, b| a.0.cmp(b.0));
@@ -135,6 +135,9 @@ impl Md5Store {
 				writeln!(file, "{}  {}", hash_hex, escaped_path)?;
 			}
 		}
+
+		// Flush explicitly: errors (e.g. disk full) are lost if left to drop
+		file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
 
 		eprintln!();
 		eprintln!("MD5 hashes saved to: {}", md5_file_path.display());
