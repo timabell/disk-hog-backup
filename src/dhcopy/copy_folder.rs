@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self};
 use std::path::Path;
 
+use crate::backup::BackupOptions;
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::dhcopy::streaming_copy::{BackupContext, copy_file_with_streaming};
 
@@ -91,9 +92,10 @@ fn calculate_directory_size_recursive(
 	Ok(())
 }
 
-/// Auto-delete configuration for space management
-pub struct AutoDeleteConfig<'a> {
-	pub enabled: bool,
+/// Configuration for copying files into a backup set
+pub struct CopyConfig<'a> {
+	pub options: &'a BackupOptions,
+	/// Folder containing all the backup sets
 	pub backup_root: &'a str,
 }
 
@@ -104,7 +106,7 @@ pub fn backup_folder(
 	existing_sets: ExistingSets,
 	session_id: &str,
 	initial_disk_space: Option<crate::disk_space::DiskSpace>,
-	auto_delete_config: AutoDeleteConfig,
+	copy_config: CopyConfig,
 ) -> io::Result<()> {
 	// Test hook: read abort limit once at start (env vars don't change during execution)
 	let test_abort_after: Option<usize> = std::env::var("DHB_TEST_ABORT_AFTER_FILES")
@@ -113,18 +115,24 @@ pub fn backup_folder(
 
 	eprintln!("backing up folder {} into {}", source, dest);
 
-	// Calculate total size for progress tracking
+	// Calculate total size for progress tracking (0 = unknown)
 	let source_path = Path::new(source);
-	eprintln!("Calculating total size...");
-	let size_calc_start = std::time::Instant::now();
-	let total_size = calculate_total_size(source_path)?;
-	let size_calc_duration = size_calc_start.elapsed();
-	eprintln!(
-		"Total size: {} ({} bytes) - calculated in {:.2}s",
-		ByteSize(total_size),
-		total_size,
-		size_calc_duration.as_secs_f64()
-	);
+	let (total_size, size_calc_duration) = if copy_config.options.skip_size_check {
+		eprintln!("Skipping total size calculation, progress will not show an ETA");
+		(0, std::time::Duration::ZERO)
+	} else {
+		eprintln!("Calculating total size...");
+		let size_calc_start = std::time::Instant::now();
+		let total_size = calculate_total_size(source_path)?;
+		let size_calc_duration = size_calc_start.elapsed();
+		eprintln!(
+			"Total size: {} ({} bytes) - calculated in {:.2}s",
+			ByteSize(total_size),
+			total_size,
+			size_calc_duration.as_secs_f64()
+		);
+		(total_size, size_calc_duration)
+	};
 
 	// Create or initialize the backup context once at the top level
 	let dest_path = Path::new(dest);
@@ -147,7 +155,7 @@ pub fn backup_folder(
 		initial_disk_space,
 	);
 	context.stats.set_existing_sets(existing_set_names);
-	match crate::disk_space::get_disk_identity(Path::new(auto_delete_config.backup_root)) {
+	match crate::disk_space::get_disk_identity(Path::new(copy_config.backup_root)) {
 		Ok(identity) => context.stats.set_disk_identity(identity),
 		Err(e) => eprintln!("Warning: could not identify backup disk: {}", e),
 	}
@@ -162,7 +170,7 @@ pub fn backup_folder(
 		dest_path,
 		&mut context,
 		&mut ignored_paths,
-		&auto_delete_config,
+		&copy_config,
 		test_abort_after,
 	)?;
 
@@ -211,7 +219,7 @@ fn process_directory(
 	dest_path: &Path,
 	context: &mut BackupContext,
 	ignored_paths: &mut HashSet<String>,
-	auto_delete_config: &AutoDeleteConfig,
+	copy_config: &CopyConfig,
 	test_abort_after: Option<usize>,
 ) -> io::Result<()> {
 	// Create the destination directory if it doesn't exist
@@ -232,7 +240,7 @@ fn process_directory(
 		context,
 		&ignore_manager,
 		ignored_paths,
-		auto_delete_config,
+		copy_config,
 		test_abort_after,
 	)
 }
@@ -246,7 +254,7 @@ fn process_directory_recursive(
 	context: &mut BackupContext,
 	ignore_manager: &IgnoreManager,
 	ignored_paths: &mut HashSet<String>,
-	auto_delete_config: &AutoDeleteConfig,
+	copy_config: &CopyConfig,
 	test_abort_after: Option<usize>,
 ) -> io::Result<()> {
 	// Read the directory entries
@@ -390,7 +398,7 @@ fn process_directory_recursive(
 				context,
 				&local_ignore_manager,
 				ignored_paths,
-				auto_delete_config,
+				copy_config,
 				test_abort_after,
 			)?;
 		} else {
@@ -437,8 +445,7 @@ fn process_directory_recursive(
 				&entry_dest_path,
 				rel_path,
 				context,
-				auto_delete_config.enabled,
-				auto_delete_config.backup_root,
+				copy_config,
 				dest_path,
 			) {
 				if e.kind() == io::ErrorKind::PermissionDenied {

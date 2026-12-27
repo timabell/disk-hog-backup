@@ -69,6 +69,7 @@ disk-hog-backup --source <SOURCE> --destination <DESTINATION>
 ## Optional Arguments
 
 - `--auto-delete`: Enable automatic deletion of old backups when disk space is low
+- `--no-size-check`: Don't add up the size of the source before starting. The size check walks the whole source first so progress can show a percentage and ETA; skip it for large sources or unattended backups where that isn't needed.
 
 # Examples
 

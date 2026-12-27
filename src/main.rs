@@ -1,5 +1,5 @@
 use clap::Parser;
-use disk_hog_backup::backup::backup;
+use disk_hog_backup::backup::{BackupOptions, backup};
 use std::process;
 
 #[derive(Parser)]
@@ -17,6 +17,11 @@ struct Args {
 	/// Automatically delete old backups if space is low
 	#[arg(long)]
 	auto_delete: bool,
+
+	/// Skip adding up the size of the source before starting. Saves time on
+	/// large sources, but progress won't show a percentage or ETA
+	#[arg(long)]
+	no_size_check: bool,
 }
 
 fn main() {
@@ -27,7 +32,12 @@ fn main() {
 
 	let args = Args::parse();
 
-	match backup(&args.source, &args.destination, args.auto_delete) {
+	let options = BackupOptions {
+		auto_delete: args.auto_delete,
+		skip_size_check: args.no_size_check,
+	};
+
+	match backup(&args.source, &args.destination, &options) {
 		Ok(_) => (),
 		Err(e) => {
 			eprintln!("\nBackup failed: {}", e);

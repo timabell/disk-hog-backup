@@ -16,6 +16,7 @@ use std::{
 use crate::backup_sets::backup_stats::BackupStats;
 use crate::backup_sets::existing_sets::{ExistingSetFile, ExistingSets};
 use crate::backup_sets::md5_store::Md5Store;
+use crate::dhcopy::copy_folder::CopyConfig;
 use crate::disk_space::DiskSpace;
 
 const CHUNK_SIZE: usize = 256 * 1024; // 256KB per chunk
@@ -148,8 +149,7 @@ pub fn copy_file_with_streaming(
 	dst_path: &Path,
 	rel_path: &Path,
 	context: &mut BackupContext,
-	auto_delete: bool,
-	backup_root: &str,
+	config: &CopyConfig,
 	current_backup_set: &Path,
 ) -> io::Result<bool> {
 	let src_metadata = match src_path.metadata() {
@@ -171,8 +171,8 @@ pub fn copy_file_with_streaming(
 	let file_size = src_metadata.len();
 
 	// Just-in-time space check if auto-delete is enabled
-	if auto_delete {
-		let backup_root_path = Path::new(backup_root);
+	if config.options.auto_delete {
+		let backup_root_path = Path::new(config.backup_root);
 
 		// Build list of backups to exclude from deletion:
 		// 1. Current in-progress backup

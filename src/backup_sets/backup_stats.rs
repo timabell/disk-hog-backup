@@ -525,10 +525,15 @@ impl BackupStats {
 					.start_timestamp
 					.format("%Y-%m-%d %H:%M:%S%.3f UTC")
 			),
-			format!(
-				"  Size Calc: {}",
-				Self::format_duration(self.inner.size_calc_duration)
-			),
+			if self.inner.size_calc_duration.is_zero() {
+				// Only exactly zero when the size check was skipped
+				"  Size Calc: skipped".to_string()
+			} else {
+				format!(
+					"  Size Calc: {}",
+					Self::format_duration(self.inner.size_calc_duration)
+				)
+			},
 			format!(
 				"  Finished: {}",
 				end_timestamp.format("%Y-%m-%d %H:%M:%S%.3f UTC")
@@ -877,21 +882,12 @@ impl BackupStats {
 		let total_gb = total_bytes as f64 / 1_000_000_000.0;
 		let elapsed_str = Self::format_duration(elapsed);
 
+		// bytes per second
+		let rate = processed as f64 / elapsed.as_secs_f64();
+
 		if total_bytes > 0 && processed > 0 {
 			let percentage = (processed as f64 / total_bytes as f64) * 100.0;
-
-			// Calculate rate and format with appropriate units
-			let elapsed_secs = elapsed.as_secs_f64();
-			let rate = processed as f64 / elapsed_secs; // bytes per second
-			let rate_str = if rate >= 1_000_000_000.0 {
-				format!("{:.2}GB/s", rate / 1_000_000_000.0)
-			} else if rate >= 1_000_000.0 {
-				format!("{:.2}MB/s", rate / 1_000_000.0)
-			} else if rate >= 1_000.0 {
-				format!("{:.2}KB/s", rate / 1_000.0)
-			} else {
-				format!("{:.0}B/s", rate)
-			};
+			let rate_str = Self::format_rate(rate);
 
 			// Calculate remaining time and ETA
 			let remaining_bytes = total_bytes.saturating_sub(processed);
@@ -921,11 +917,32 @@ impl BackupStats {
 				"\rProgress: {:.2}GB of {:.2}GB ({:.1}%) | Time: {}{}",
 				processed_gb, total_gb, percentage, elapsed_str, free_str
 			)
+		} else if processed > 0 {
+			// Total unknown (--no-size-check), so no percentage or ETA
+			format!(
+				"\rProgress: {:.2}GB processed @ {} | Time: elapsed {}{}",
+				processed_gb,
+				Self::format_rate(rate),
+				elapsed_str,
+				free_str
+			)
 		} else {
 			format!(
 				"\rProgress: {:.2}GB processed - {}{}",
 				processed_gb, elapsed_str, free_str
 			)
+		}
+	}
+
+	fn format_rate(bytes_per_sec: f64) -> String {
+		if bytes_per_sec >= 1_000_000_000.0 {
+			format!("{:.2}GB/s", bytes_per_sec / 1_000_000_000.0)
+		} else if bytes_per_sec >= 1_000_000.0 {
+			format!("{:.2}MB/s", bytes_per_sec / 1_000_000.0)
+		} else if bytes_per_sec >= 1_000.0 {
+			format!("{:.2}KB/s", bytes_per_sec / 1_000.0)
+		} else {
+			format!("{:.0}B/s", bytes_per_sec)
 		}
 	}
 
@@ -1289,7 +1306,16 @@ mod tests {
 		let elapsed = Duration::from_secs(1);
 
 		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed, None);
-		assert_eq!(result, "\rProgress: 0.50GB processed - 00:00:01.000");
+		assert_eq!(
+			result,
+			"\rProgress: 0.50GB processed @ 500.00MB/s | Time: elapsed 00:00:01.000"
+		);
+	}
+
+	#[test]
+	fn test_format_progress_display_no_total_nothing_processed() {
+		let result = BackupStats::format_progress_display(0, 0, Duration::from_secs(1), None);
+		assert_eq!(result, "\rProgress: 0.00GB processed - 00:00:01.000");
 	}
 
 	#[test]

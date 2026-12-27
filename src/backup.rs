@@ -9,13 +9,23 @@ use crate::dhcopy::copy_folder;
 use crate::disk_space;
 use bytesize::ByteSize;
 
+/// Options controlling how a backup is made
+#[derive(Debug, Default, Clone)]
+pub struct BackupOptions {
+	/// Automatically delete old backup sets if space runs low
+	pub auto_delete: bool,
+	/// Don't add up the size of the source before starting (no progress
+	/// percentage or ETA)
+	pub skip_size_check: bool,
+}
+
 /// Performs a backup from source to destination.
 ///
 /// Creates backup sets with a `wip_` prefix during backup, then renames to the
 /// final name upon successful completion. This ensures that incomplete backups
 /// (e.g. process killed, out of disk space) are not mistaken for complete sets,
 /// which could be a data integrity disaster.
-pub fn backup(source: &str, dest: &str, auto_delete: bool) -> io::Result<String> {
+pub fn backup(source: &str, dest: &str, options: &BackupOptions) -> io::Result<String> {
 	// Create the backup destination directory if it doesn't exist
 	fs::create_dir_all(dest)?;
 
@@ -56,8 +66,8 @@ pub fn backup(source: &str, dest: &str, auto_delete: bool) -> io::Result<String>
 		existing_sets,
 		&backup_set_name,
 		Some(initial_disk_space),
-		copy_folder::AutoDeleteConfig {
-			enabled: auto_delete,
+		copy_folder::CopyConfig {
+			options,
 			backup_root: dest,
 		},
 	)?;

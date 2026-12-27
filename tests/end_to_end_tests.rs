@@ -1801,3 +1801,34 @@ fn test_hardlinked_file_metadata_matches_source() -> Result<(), Box<dyn std::err
 	);
 	Ok(())
 }
+
+#[test]
+fn test_no_size_check_skips_size_calculation() -> io::Result<()> {
+	// https://github.com/timabell/disk-hog-backup/issues/84
+	let source = create_tmp_folder("no_size_check_source")?;
+	let backup_root = create_tmp_folder("no_size_check_backups")?;
+	create_test_file(&source, "file.txt", "content")?;
+
+	let output = disk_hog_backup_cmd()
+		.env("DHB_TEST_TIMESTAMP", "2026-01-01T10:00:00Z")
+		.arg("--source")
+		.arg(&source)
+		.arg("--destination")
+		.arg(&backup_root)
+		.arg("--no-size-check")
+		.output()?;
+	assert!(output.status.success());
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	assert!(
+		!stderr.contains("Calculating total size"),
+		"Size calculation should be skipped:\n{}",
+		stderr
+	);
+
+	let set = Path::new(&backup_root).join("dhb-set-20260101-100000");
+	assert_eq!(fs::read_to_string(set.join("file.txt"))?, "content");
+	let stats =
+		fs::read_to_string(Path::new(&backup_root).join("dhb-set-20260101-100000-stats.txt"))?;
+	assert!(stats.contains("Size Calc: skipped"), "Stats:\n{}", stats);
+	Ok(())
+}
