@@ -1,6 +1,6 @@
 use glob::{MatchOptions, Pattern};
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 /// Represents a single ignore pattern
@@ -14,10 +14,14 @@ pub(crate) struct IgnorePattern {
 	/// single component (pattern starts with / or has a / in the middle)
 	is_anchored: bool,
 	is_negated: bool,
+	/// Folder of the .dhbignore file the pattern came from. Anchored patterns
+	/// (`/foo`, `foo/bar`) are relative to this. None for built-in defaults,
+	/// which are relative to the source root.
+	base_dir: Option<PathBuf>,
 }
 
 impl IgnorePattern {
-	fn new(pattern: &str) -> Self {
+	fn new(pattern: &str, base_dir: Option<PathBuf>) -> Self {
 		let (is_negated, pattern) = match pattern.strip_prefix('!') {
 			Some(rest) => (true, rest),
 			None => (false, pattern),
@@ -40,12 +44,15 @@ impl IgnorePattern {
 			is_directory,
 			is_anchored: has_leading_slash || pattern.contains('/'),
 			is_negated,
+			base_dir,
 		}
 	}
 
 	/// Check if a path matches this pattern. Anything inside a matching
-	/// directory also matches.
-	fn matches(&self, path: &Path, base_dir: &Path) -> bool {
+	/// directory also matches. `source_root` is used for patterns that
+	/// didn't come from a .dhbignore file.
+	fn matches(&self, path: &Path, source_root: &Path) -> bool {
+		let base_dir = self.base_dir.as_deref().unwrap_or(source_root);
 		let rel_path = match path.strip_prefix(base_dir) {
 			Ok(p) => p,
 			Err(_) => return false,
@@ -97,13 +104,9 @@ impl IgnoreManager {
 		};
 
 		// Add built-in default patterns
-		manager.add_pattern(".cache/"); // Ignore .cache directories by default
+		manager.patterns.push(IgnorePattern::new(".cache/", None)); // Ignore .cache directories by default
 
 		manager
-	}
-
-	fn add_pattern(&mut self, pattern: &str) {
-		self.patterns.push(IgnorePattern::new(pattern));
 	}
 
 	pub(crate) fn load_patterns_from_file(&mut self, path: &Path) -> io::Result<()> {
@@ -113,12 +116,14 @@ impl IgnoreManager {
 			Err(e) => return Err(e),
 		};
 
+		let base_dir = path.parent().map(Path::to_path_buf);
 		let reader = BufReader::new(file);
 		for line in reader.lines() {
 			let line = line?;
 			let line = line.trim();
 			if !line.is_empty() && !line.starts_with('#') {
-				self.add_pattern(line);
+				self.patterns
+					.push(IgnorePattern::new(line, base_dir.clone()));
 			}
 		}
 
@@ -149,7 +154,7 @@ mod tests {
 	use tempfile::tempdir;
 
 	fn glob_match(pattern: &str, s: &str) -> bool {
-		IgnorePattern::new(pattern)
+		IgnorePattern::new(pattern, None)
 			.glob
 			.matches_with(s, MATCH_OPTIONS)
 	}
@@ -189,7 +194,7 @@ mod tests {
 		fs::create_dir_all(base.join(".local/share/keep")).unwrap();
 		fs::create_dir_all(base.join("nested/.local/share/Trash")).unwrap();
 
-		let pattern = IgnorePattern::new(".local/share/[Tt]rash*");
+		let pattern = IgnorePattern::new(".local/share/[Tt]rash*", None);
 		assert!(pattern.matches(&base.join(".local/share/Trash"), base));
 		assert!(pattern.matches(&base.join(".local/share/Trash/files"), base));
 		assert!(pattern.matches(&base.join(".local/share/trash-foo"), base));
@@ -207,7 +212,7 @@ mod tests {
 		fs::create_dir_all(base.join("a/Build")).unwrap();
 		fs::write(base.join("a/build"), "file not dir").unwrap();
 
-		let pattern = IgnorePattern::new("[Bb]uild/");
+		let pattern = IgnorePattern::new("[Bb]uild/", None);
 		assert!(pattern.matches(&base.join("a/Build"), base));
 		assert!(
 			!pattern.matches(&base.join("a/build"), base),

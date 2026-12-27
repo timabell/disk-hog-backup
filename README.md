@@ -182,6 +182,8 @@ Disk Hog Backup supports ignoring files and directories using `.dhbignore` files
 
 Create a file named `.dhbignore` in the source folder. The ignore patterns will apply to that directory and all its subdirectories.
 
+You can also put `.dhbignore` files in subfolders. Their patterns apply only within that subfolder, on top of the patterns from the folders above it. Patterns starting with `/` (or with a `/` in the middle) are relative to the folder containing the `.dhbignore` file they are in.
+
 ## Ignore Patterns
 
 The `.dhbignore` file supports the following pattern syntax:
