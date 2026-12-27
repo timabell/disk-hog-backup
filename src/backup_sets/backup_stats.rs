@@ -1,3 +1,4 @@
+use crate::dhcopy::streaming_copy::MAX_QUEUE_CHUNKS;
 use crate::disk_space::{DiskIdentity, DiskSpace};
 use bytesize::ByteSize;
 use chrono::{DateTime, Utc};
@@ -730,19 +731,23 @@ impl BackupStats {
 		if writer_queue_samples > 0 {
 			let writer_avg = writer_queue_sum as f64 / writer_queue_samples as f64;
 			lines.push(format!(
-				"  Writer Queue: Avg: {:.1}/32 ({:.0}%) | Peak: {}/32",
+				"  Writer Queue: Avg: {:.1}/{} ({:.0}%) | Peak: {}/{}",
 				writer_avg,
-				(writer_avg / 32.0) * 100.0,
-				writer_queue_max
+				MAX_QUEUE_CHUNKS,
+				(writer_avg / MAX_QUEUE_CHUNKS as f64) * 100.0,
+				writer_queue_max,
+				MAX_QUEUE_CHUNKS
 			));
 		}
 		if hasher_queue_samples > 0 {
 			let hasher_avg = hasher_queue_sum as f64 / hasher_queue_samples as f64;
 			lines.push(format!(
-				"  Hasher Queue: Avg: {:.1}/32 ({:.0}%) | Peak: {}/32",
+				"  Hasher Queue: Avg: {:.1}/{} ({:.0}%) | Peak: {}/{}",
 				hasher_avg,
-				(hasher_avg / 32.0) * 100.0,
-				hasher_queue_max
+				MAX_QUEUE_CHUNKS,
+				(hasher_avg / MAX_QUEUE_CHUNKS as f64) * 100.0,
+				hasher_queue_max,
+				MAX_QUEUE_CHUNKS
 			));
 		}
 		lines.push(String::new());
@@ -825,10 +830,10 @@ impl BackupStats {
 			));
 			lines
 				.push("  Assessment: Increase GLOBAL_MAX_BUFFER or reduce concurrency".to_string());
-		} else if writer_io_pct > 50.0 && writer_avg > 25.0 {
+		} else if writer_io_pct > 50.0 && writer_avg > MAX_QUEUE_CHUNKS as f64 * 0.8 {
 			lines.push(format!(
-				"  Writer busy {:.1}%, queue {:.1}/32 full",
-				writer_io_pct, writer_avg
+				"  Writer busy {:.1}%, queue {:.1}/{} full",
+				writer_io_pct, writer_avg, MAX_QUEUE_CHUNKS
 			));
 			lines.push("  Assessment: Destination disk is slow. Consider faster disk.".to_string());
 		} else if reader_io_pct > 60.0 && (writer_avg < 5.0 || hasher_avg < 5.0) {

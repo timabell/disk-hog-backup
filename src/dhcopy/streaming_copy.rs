@@ -20,8 +20,12 @@ use crate::dhcopy::copy_folder::CopyConfig;
 use crate::disk_space::DiskSpace;
 
 const CHUNK_SIZE: usize = 256 * 1024; // 256KB per chunk
-const MAX_QUEUE_CHUNKS: usize = 32; // Limit read-ahead to 32 chunks per file
 const GLOBAL_MAX_BUFFER: usize = 4 * 1024 * 1024 * 1024; // 4GB across all files
+// The per-file queues must not cap read-ahead below the global budget:
+// at 32 chunks they held only 8MB, so a single large file could never use
+// the 4GB buffer. Size them from the budget instead and let the global
+// memory throttle in the reader be the real limit.
+pub(crate) const MAX_QUEUE_CHUNKS: usize = GLOBAL_MAX_BUFFER / CHUNK_SIZE;
 const SPARSE_BLOCK_SIZE: usize = 4096; // 4KB blocks for sparse detection (matches typical filesystem block size)
 
 /// Operations sent to the writer thread for sparse-aware file writing.
@@ -601,7 +605,8 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOut
 
 	// Start hasher thread
 	let hasher_stats = stats.clone();
-	let hasher_handle = thread::spawn(move || hasher_thread(hasher_rx, md5_tx, &hasher_stats));
+	let hasher_handle =
+		thread::spawn(move || hasher_thread(hasher_rx, md5_tx, global_memory, &hasher_stats));
 
 	// Start writer thread
 	let dst_path_clone = dst_path.to_path_buf();
@@ -791,7 +796,7 @@ fn reader_thread(
 		// 2. Time memory throttle (if any)
 		let throttle_start = std::time::Instant::now();
 		let mut throttled = false;
-		while global_memory.load(Ordering::SeqCst) + bytes_read > GLOBAL_MAX_BUFFER {
+		while global_memory.load(Ordering::SeqCst) + 2 * bytes_read > GLOBAL_MAX_BUFFER {
 			throttled = true;
 			thread::sleep(Duration::from_millis(10));
 		}
@@ -801,8 +806,11 @@ fn reader_thread(
 			stats.inc_memory_throttle_count();
 		}
 
-		// Update global memory usage (counts once, will be decremented by writer)
-		global_memory.fetch_add(bytes_read, Ordering::SeqCst);
+		// Update global memory usage: counted twice, once for the writer's
+		// copy of the data and once for the hasher's chunk. The writer and
+		// the hasher each decrement it as they consume their copy, so the
+		// budget bounds the total queued memory whichever of them lags.
+		global_memory.fetch_add(2 * bytes_read, Ordering::SeqCst);
 
 		// 3. Sample queue depths before send
 		stats.sample_writer_queue_depth(writer_tx.len() as u64);
@@ -837,6 +845,7 @@ fn reader_thread(
 fn hasher_thread(
 	data_rx: Receiver<Result<Arc<Vec<u8>>, io::Error>>,
 	md5_tx: Sender<Result<[u8; 16], io::Error>>,
+	global_memory: &AtomicUsize,
 	stats: &BackupStats,
 ) -> io::Result<[u8; 16]> {
 	let mut context = Context::new();
@@ -866,6 +875,8 @@ fn hasher_thread(
 		// 2. Time MD5 hashing
 		let start = std::time::Instant::now();
 		context.consume(&*chunk);
+		// Release this chunk's share of the global memory budget
+		global_memory.fetch_sub(chunk.len(), Ordering::SeqCst);
 		stats.add_hasher_hash_time(start.elapsed().as_nanos() as u64);
 
 		// Reset for next iteration

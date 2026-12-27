@@ -22,8 +22,8 @@ From `src/dhcopy/streaming_copy.rs`:
 
 ```rust
 const CHUNK_SIZE: usize = 256 * 1024; // 256KB per chunk
-const MAX_QUEUE_CHUNKS: usize = 32;   // Limit read-ahead to 32 chunks per file
 const GLOBAL_MAX_BUFFER: usize = 4 * 1024 * 1024 * 1024; // 4GB across all files
+const MAX_QUEUE_CHUNKS: usize = GLOBAL_MAX_BUFFER / CHUNK_SIZE; // queues sized from the budget
 ```
 
 ## Threading Flow Scenarios
