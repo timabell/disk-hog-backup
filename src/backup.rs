@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 
 use crate::backup_sets::WIP_PREFIX;
-use crate::backup_sets::backup_set;
+use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::set_namer;
 use crate::dhcopy::copy_folder;
 use crate::disk_space;
@@ -27,8 +27,18 @@ pub fn backup(source: &str, dest: &str, auto_delete: bool) -> io::Result<String>
 	eprintln!("  Used:      {}", ByteSize(initial_disk_space.used));
 	eprintln!();
 
-	// Find the most recent backup set to use for hardlinking
-	let prev_backup = backup_set::find_most_recent_backup_set(dest);
+	// Load the MD5 lists of all existing backup sets to find files to hardlink to.
+	// Done before creating anything so a missing/broken MD5 list fails early.
+	let existing_sets = ExistingSets::load(Path::new(dest))?;
+	if existing_sets.is_empty() {
+		eprintln!("No existing backup sets found, all files will be copied.");
+	} else {
+		eprintln!("Backup sets available for hard-linking (newest first):");
+		for set in existing_sets.sets() {
+			eprintln!("  {}", set.display());
+		}
+	}
+	eprintln!();
 
 	// Create a new backup set with wip_ prefix (renamed on completion)
 	let backup_set_name = set_namer::generate_backup_set_name();
@@ -37,19 +47,13 @@ pub fn backup(source: &str, dest: &str, auto_delete: bool) -> io::Result<String>
 	fs::create_dir_all(&wip_backup_set_path)?;
 
 	eprintln!("Backing up {} into {:?} …", source, wip_backup_set_path);
-	if let Some(ref prev_backup) = prev_backup {
-		eprintln!(
-			"Found previous backup set to use for hard-linking: {}",
-			prev_backup
-		);
-	}
 
 	// Copy the source folder to the backup set, using hardlinks for unchanged files.
 	// Pass the final name (without wip_) as session_id so MD5/stats files use the final name.
 	copy_folder::backup_folder(
 		source,
 		wip_backup_set_path.to_str().unwrap(),
-		prev_backup.as_deref(),
+		existing_sets,
 		&backup_set_name,
 		Some(initial_disk_space),
 		copy_folder::AutoDeleteConfig {

@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self};
 use std::path::Path;
 
+use crate::backup_sets::existing_sets::ExistingSets;
 use crate::dhcopy::streaming_copy::{BackupContext, copy_file_with_streaming};
 
 #[cfg(unix)]
@@ -100,7 +101,7 @@ pub struct AutoDeleteConfig<'a> {
 pub fn backup_folder(
 	source: &str,
 	dest: &str,
-	prev_backup: Option<&str>,
+	existing_sets: ExistingSets,
 	session_id: &str,
 	initial_disk_space: Option<crate::disk_space::DiskSpace>,
 	auto_delete_config: AutoDeleteConfig,
@@ -127,24 +128,14 @@ pub fn backup_folder(
 
 	// Create or initialize the backup context once at the top level
 	let dest_path = Path::new(dest);
-	let mut context = if let Some(prev) = prev_backup {
-		BackupContext::with_previous_backup(
-			dest_path,
-			Path::new(prev),
-			session_id,
-			total_size,
-			size_calc_duration,
-			initial_disk_space,
-		)?
-	} else {
-		BackupContext::new(
-			dest_path,
-			session_id,
-			total_size,
-			size_calc_duration,
-			initial_disk_space,
-		)
-	};
+	let mut context = BackupContext::new(
+		dest_path,
+		existing_sets,
+		session_id,
+		total_size,
+		size_calc_duration,
+		initial_disk_space,
+	);
 
 	// Track ignored paths
 	let mut ignored_paths = HashSet::new();
@@ -154,7 +145,6 @@ pub fn backup_folder(
 	process_directory(
 		source_path,
 		dest_path,
-		prev_backup,
 		&mut context,
 		&mut ignored_paths,
 		&auto_delete_config,
@@ -204,7 +194,6 @@ pub fn backup_folder(
 fn process_directory(
 	source_path: &Path,
 	dest_path: &Path,
-	prev_backup: Option<&str>,
 	context: &mut BackupContext,
 	ignored_paths: &mut HashSet<String>,
 	auto_delete_config: &AutoDeleteConfig,
@@ -225,7 +214,6 @@ fn process_directory(
 		source_path,
 		source_path,
 		dest_path,
-		prev_backup,
 		context,
 		&ignore_manager,
 		ignored_paths,
@@ -240,7 +228,6 @@ fn process_directory_recursive(
 	base_path: &Path,
 	current_path: &Path,
 	dest_path: &Path,
-	prev_backup: Option<&str>,
 	context: &mut BackupContext,
 	ignore_manager: &IgnoreManager,
 	ignored_paths: &mut HashSet<String>,
@@ -299,9 +286,6 @@ fn process_directory_recursive(
 
 		// Construct the destination path
 		let entry_dest_path = dest_path.join(rel_path);
-
-		// Determine the previous backup path if available
-		let prev_backup_path = prev_backup.map(|p| Path::new(p).join(rel_path));
 
 		// Skip named pipes (FIFOs) and other special files
 		#[cfg(unix)]
@@ -388,7 +372,6 @@ fn process_directory_recursive(
 				base_path,
 				&entry_path,
 				dest_path,
-				prev_backup,
 				context,
 				&local_ignore_manager,
 				ignored_paths,
@@ -437,7 +420,6 @@ fn process_directory_recursive(
 			if let Err(e) = copy_file_with_streaming(
 				&entry_path,
 				&entry_dest_path,
-				prev_backup_path.as_deref(),
 				rel_path,
 				context,
 				auto_delete_config.enabled,

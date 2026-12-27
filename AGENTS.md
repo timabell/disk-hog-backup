@@ -28,6 +28,7 @@ Disk Hog Backup is a CLI backup tool written in Rust that creates backups as nor
   - `backup_set.rs` - Finding and managing backup sets
   - `set_manager.rs` - Weighted-random deletion for auto-delete
   - `md5_store.rs` - MD5 hash file storage and lookup
+  - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)
   - `backup_stats.rs` - Statistics collection and reporting
   - `set_namer.rs` - Timestamp-based naming (dhb-set-YYYYMMDD-HHMMSS)
 - `src/disk_space.rs` - Disk space queries using sysinfo crate
@@ -40,11 +41,11 @@ File operations use a 4-thread pipeline per file (see `doc/threading.md`):
 3. **Hasher thread** - Computes MD5 incrementally
 4. **Writer thread** - Writes chunks to destination
 
-Data flows through crossbeam bounded channels. If MD5 matches the previous backup, the writer is cancelled and a hardlink is created instead.
+Data flows through crossbeam bounded channels. If MD5 matches a file in any existing backup set, the writer is cancelled and a hardlink is created instead. Every existing set must have its `<set>.md5` list alongside it or the backup fails before starting.
 
 ### Key Optimization
 
-Before full file comparison, the code checks mtime+size. If both match the previous backup, it skips MD5 computation entirely and creates a hardlink immediately.
+Before full file comparison, the code checks mtime+size. If both match a copy in an existing set, it skips MD5 computation entirely and creates a hardlink immediately.
 
 ## Testing Approach
 

@@ -4,7 +4,7 @@ use std::{
 	fmt::Write,
 	fs::{self, File},
 	io::{self, Read, Seek, SeekFrom, Write as IoWrite},
-	path::{Path, PathBuf},
+	path::Path,
 	sync::{
 		Arc,
 		atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -14,6 +14,7 @@ use std::{
 };
 
 use crate::backup_sets::backup_stats::BackupStats;
+use crate::backup_sets::existing_sets::{ExistingSetFile, ExistingSets};
 use crate::backup_sets::md5_store::Md5Store;
 use crate::disk_space::DiskSpace;
 
@@ -37,22 +38,22 @@ static GLOBAL_MEMORY_USAGE: AtomicUsize = AtomicUsize::new(0);
 
 // Struct to hold context for a backup operation
 pub struct BackupContext {
-	pub prev_md5_store: Option<Md5Store>,
+	pub existing_sets: ExistingSets,
 	pub new_md5_store: Md5Store,
 	pub stats: BackupStats,
-	pub prev_backup_path: Option<PathBuf>,
 }
 
 impl BackupContext {
 	pub fn new(
 		backup_root: &Path,
+		existing_sets: ExistingSets,
 		session_id: &str,
 		total_bytes: u64,
 		size_calc_duration: Duration,
 		initial_disk_space: Option<DiskSpace>,
 	) -> Self {
 		BackupContext {
-			prev_md5_store: None,
+			existing_sets,
 			new_md5_store: Md5Store::new(backup_root, session_id),
 			stats: BackupStats::new(
 				backup_root,
@@ -61,34 +62,7 @@ impl BackupContext {
 				size_calc_duration,
 				initial_disk_space,
 			),
-			prev_backup_path: None,
 		}
-	}
-
-	pub fn with_previous_backup(
-		backup_root: &Path,
-		prev_backup: &Path,
-		session_id: &str,
-		total_bytes: u64,
-		size_calc_duration: Duration,
-		initial_disk_space: Option<DiskSpace>,
-	) -> io::Result<Self> {
-		let prev_md5_store = Md5Store::load_from_backup(prev_backup)?;
-		let new_md5_store = Md5Store::new(backup_root, session_id);
-		let stats = BackupStats::new(
-			backup_root,
-			session_id,
-			total_bytes,
-			size_calc_duration,
-			initial_disk_space,
-		);
-
-		Ok(BackupContext {
-			prev_md5_store: Some(prev_md5_store),
-			new_md5_store,
-			stats,
-			prev_backup_path: Some(prev_backup.to_path_buf()),
-		})
 	}
 
 	pub fn save_md5_store(&self) -> io::Result<()> {
@@ -149,6 +123,7 @@ fn ensure_space_for_file(
 			eprintln!("🗑️ Deleting backup set: {}", set.name);
 			set_manager::delete_backup_set(&set.path)?;
 			context.stats.add_deleted_set(set.name.clone());
+			context.existing_sets.remove_set(&set.path);
 			eprintln!("Deleted backup set, resuming copy...");
 		} else {
 			eprintln!("❌ Warning: Could not delete any backup sets (preserving last backup)");
@@ -160,24 +135,17 @@ fn ensure_space_for_file(
 	Ok(())
 }
 
-// Reference to the same file in the previous backup set
-struct PreviousFile<'a> {
-	path: &'a Path,
-	md5: [u8; 16],
-}
-
 struct StreamPipelineArgs<'a> {
 	src_path: &'a Path,
 	dst_path: &'a Path,
-	previous_file: Option<&'a PreviousFile<'a>>,
+	/// Path of the file at the same relative path in an existing set, with its hash
+	existing_file: Option<(&'a Path, [u8; 16])>,
 	stats: &'a BackupStats,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn copy_file_with_streaming(
 	src_path: &Path,
 	dst_path: &Path,
-	prev_path: Option<&Path>,
 	rel_path: &Path,
 	context: &mut BackupContext,
 	auto_delete: bool,
@@ -208,45 +176,42 @@ pub fn copy_file_with_streaming(
 
 		// Build list of backups to exclude from deletion:
 		// 1. Current in-progress backup
-		// 2. Previous backup (if using for hardlinks)
-		let prev_backup = context.prev_backup_path.clone();
+		// 2. Most recent complete backup
+		let most_recent = context.existing_sets.most_recent().map(Path::to_path_buf);
 		let mut exclude: Vec<&Path> = vec![current_backup_set];
-		if let Some(prev) = &prev_backup {
+		if let Some(prev) = &most_recent {
 			exclude.push(prev.as_path());
 		}
 
 		ensure_space_for_file(file_size, backup_root_path, &exclude, context)?;
 	}
 
-	let previous_file = get_matching_previous_file(prev_path, rel_path, context)?;
+	let existing_file = get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets);
+	let existing_path = existing_file.as_ref().map(ExistingSetFile::full_path);
 
 	let (mut hardlinked, src_hash) = stream_with_unified_pipeline(StreamPipelineArgs {
 		src_path,
 		dst_path,
-		previous_file: previous_file.as_ref(),
+		existing_file: existing_file
+			.as_ref()
+			.zip(existing_path.as_deref())
+			.map(|(prev, path)| (path, prev.md5)),
 		stats: &context.stats,
 	})?;
 
-	// Check for moved/renamed files: if not hardlinked and no previous file at same path,
-	// look up by hash in the reverse index to find if this file existed elsewhere
-	let mut moved_from: Option<PathBuf> = None;
-	if !hardlinked
-		&& previous_file.is_none()
-		&& let Some(prev_md5_store) = &context.prev_md5_store
-		&& let Some(prev_rel_path) = prev_md5_store.find_path_by_hash(&src_hash)
-		&& let Some(prev_backup_path) = &context.prev_backup_path
-	{
-		let prev_full_path = prev_backup_path.join(prev_rel_path);
-		if prev_full_path.exists() && !prev_full_path.is_dir() {
+	// If not hardlinked to the same path, look for the same content anywhere
+	// in any existing set (moved/renamed files, or content seen before)
+	let mut moved_from: Option<ExistingSetFile> = None;
+	if !hardlinked && let Some(found) = context.existing_sets.find_by_hash(&src_hash) {
+		let found_full_path = found.full_path();
+		if found_full_path.is_file() {
 			// Remove the copied file and create hardlink instead
 			fs::remove_file(dst_path)?;
-			create_hardlink(&prev_full_path, dst_path)?;
+			create_hardlink(&found_full_path, dst_path)?;
 			hardlinked = true;
-			moved_from = Some(prev_rel_path.clone());
+			moved_from = Some(found);
 		}
 	}
-
-	context.new_md5_store.add_hash(rel_path, src_hash);
 
 	if hardlinked {
 		if moved_from.is_some() {
@@ -261,11 +226,11 @@ pub fn copy_file_with_streaming(
 
 	// Clear progress line, print log, then update progress
 	context.stats.clear_progress_line();
-	if let Some(old_path) = &moved_from {
+	if let Some(found) = &moved_from {
 		eprintln!(
 			"  Hardlinked: {} (same content as {}, MD5: {})",
 			dst_path.display(),
-			old_path.display(),
+			found.rel_path.display(),
 			format_md5_hash(src_hash)
 		);
 	} else if hardlinked {
@@ -274,7 +239,7 @@ pub fn copy_file_with_streaming(
 			dst_path.display(),
 			format_md5_hash(src_hash)
 		);
-	} else if let Some(prev) = &previous_file {
+	} else if let Some(prev) = &existing_file {
 		eprintln!(
 			"  Copied: {} (MD5 changed: {} -> {})",
 			dst_path.display(),
@@ -290,33 +255,35 @@ pub fn copy_file_with_streaming(
 	}
 	context.stats.update_progress_display();
 
+	context.new_md5_store.add_hash(rel_path, src_hash);
+
 	Ok(hardlinked)
 }
 
-// get a path & hash for the same file in the previous backup if available
-fn get_matching_previous_file<'a>(
-	prev_path: Option<&'a Path>,
+// An existing copy of the file at the same relative path, from any set.
+// Prefers a version whose size and mtime match the source so the MD5 can be
+// skipped; otherwise any version, to compare against after hashing.
+fn get_matching_existing_file<'a>(
 	rel_path: &Path,
-	context: &BackupContext,
-) -> io::Result<Option<PreviousFile<'a>>> {
-	let Some(prev) = prev_path else {
-		return Ok(None);
-	};
-	if !prev.exists() || prev.is_dir() {
-		return Ok(None);
+	src_metadata: &fs::Metadata,
+	existing_sets: &'a ExistingSets,
+) -> Option<ExistingSetFile<'a>> {
+	let mut fallback = None;
+	for prev in existing_sets.find_by_path(rel_path) {
+		let Ok(prev_metadata) = prev.full_path().metadata() else {
+			continue;
+		};
+		if !prev_metadata.is_file() {
+			continue;
+		}
+		if prev_metadata.len() == src_metadata.len()
+			&& files_match_by_mtime(src_metadata, &prev_metadata)
+		{
+			return Some(prev);
+		}
+		fallback.get_or_insert(prev);
 	}
-
-	let Some(prev_md5_store) = &context.prev_md5_store else {
-		return Ok(None);
-	};
-	let Some(prev_hash) = prev_md5_store.get_hash(rel_path) else {
-		return Ok(None);
-	};
-
-	Ok(Some(PreviousFile {
-		path: prev,
-		md5: *prev_hash,
-	}))
+	fallback
 }
 
 // Check if modification times match
@@ -402,10 +369,10 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 	let StreamPipelineArgs {
 		src_path,
 		dst_path,
-		previous_file,
+		existing_file,
 		stats,
 	} = args;
-	let prev_path = previous_file.map(|p| p.path);
+	let prev_path = existing_file.map(|(path, _)| path);
 
 	// Track whether size or mtime changed - if so, don't compare MD5 (size) or update mtime (mtime)
 	let mut size_changed = false;
@@ -413,9 +380,7 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 
 	// See: https://github.com/timabell/disk-hog-backup/issues/58
 	// Optimization: If mtime and size match, trust that file is unchanged and skip MD5
-	if let Some(prev) = previous_file
-		&& let Some(prev_p) = prev_path
-	{
+	if let Some((prev_p, prev_md5)) = existing_file {
 		let src_metadata = match src_path.metadata() {
 			Ok(m) => m,
 			Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
@@ -443,7 +408,7 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 			if files_match_by_mtime(&src_metadata, &prev_metadata) {
 				// Trust the timestamp - skip MD5 check and hardlink immediately
 				create_hardlink(prev_p, dst_path)?;
-				return Ok((true, prev.md5));
+				return Ok((true, prev_md5));
 			} else {
 				// mtime changed, need to check hash
 				stats.add_file_mtime_changed();
@@ -454,14 +419,14 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 			stats.add_file_size_changed();
 			size_changed = true;
 		}
-	} else if previous_file.is_none() {
+	} else if existing_file.is_none() {
 		// New file - no previous backup
 		stats.add_file_new();
 	}
 
 	// Only set expected_md5 if size didn't change
 	let expected_md5 = if !size_changed {
-		previous_file.map(|p| p.md5)
+		existing_file.map(|(_, md5)| md5)
 	} else {
 		None
 	};

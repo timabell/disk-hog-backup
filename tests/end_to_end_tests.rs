@@ -1628,5 +1628,57 @@ fn test_fails_early_when_existing_set_has_no_md5_list() -> io::Result<()> {
 		stderr
 	);
 
+	// Early: nothing should have been written for the new backup
+	let leftovers: Vec<_> = fs::read_dir(&backup_root)?
+		.filter_map(Result::ok)
+		.map(|e| e.file_name().to_string_lossy().to_string())
+		.filter(|n| n.contains("20260102"))
+		.collect();
+	assert!(
+		leftovers.is_empty(),
+		"Should fail before creating anything for the new set, found {:?}",
+		leftovers
+	);
+
+	Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::error::Error>> {
+	// A file missing from the latest set but present in an older one should be linked
+	let source = create_tmp_folder("older_set_source")?;
+	let other_source = create_tmp_folder("older_set_other_source")?;
+	let backup_root = create_tmp_folder("older_set_backups")?;
+	create_test_file(&source, "photos/pic.jpg", "picture content")?;
+	create_test_file(&source, "renamed/before.txt", "moved content")?;
+	create_test_file(&other_source, "unrelated.txt", "unrelated")?;
+
+	run_backup_at(&source, &backup_root, "2026-01-01T10:00:00Z").success();
+	// Latest set doesn't contain the files at all
+	run_backup_at(&other_source, &backup_root, "2026-01-02T10:00:00Z").success();
+
+	// Move one file so it can only be found by content
+	fs::create_dir_all(Path::new(&source).join("elsewhere"))?;
+	fs::rename(
+		Path::new(&source).join("renamed/before.txt"),
+		Path::new(&source).join("elsewhere/after.txt"),
+	)?;
+
+	run_backup_at(&source, &backup_root, "2026-01-03T10:00:00Z").success();
+
+	let first_set = Path::new(&backup_root).join("dhb-set-20260101-100000");
+	let third_set = Path::new(&backup_root).join("dhb-set-20260103-100000");
+	assert_eq!(
+		get_inode(&first_set.join("photos/pic.jpg"))?,
+		get_inode(&third_set.join("photos/pic.jpg"))?,
+		"Same path in older set should be hardlinked"
+	);
+	assert_eq!(
+		get_inode(&first_set.join("renamed/before.txt"))?,
+		get_inode(&third_set.join("elsewhere/after.txt"))?,
+		"Moved file found in older set should be hardlinked"
+	);
+
 	Ok(())
 }
