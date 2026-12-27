@@ -27,6 +27,7 @@ struct BackupStatsInner {
 	start_timestamp: DateTime<Utc>,
 	files_hardlinked: AtomicUsize,
 	files_copied: AtomicUsize,
+	files_link_limit_reached: AtomicUsize, // copied because the inode had too many links
 	bytes_hardlinked: AtomicU64,
 	bytes_copied: AtomicU64,
 	files_hardlinked_moved: AtomicUsize, // hardlinked from different path (moved/renamed)
@@ -121,6 +122,7 @@ impl BackupStats {
 				start_timestamp: Utc::now(),
 				files_hardlinked: AtomicUsize::new(0),
 				files_copied: AtomicUsize::new(0),
+				files_link_limit_reached: AtomicUsize::new(0),
 				bytes_hardlinked: AtomicU64::new(0),
 				bytes_copied: AtomicU64::new(0),
 				files_hardlinked_moved: AtomicUsize::new(0),
@@ -232,6 +234,14 @@ impl BackupStats {
 	}
 
 	/// Record that a file was copied (new data written)
+	/// Record that a file couldn't be hardlinked because the existing copy's
+	/// inode has reached the filesystem's link limit
+	pub fn add_file_link_limit_reached(&self) {
+		self.inner
+			.files_link_limit_reached
+			.fetch_add(1, Ordering::Relaxed);
+	}
+
 	pub fn add_file_copied(&self, file_size: u64) {
 		self.inner.files_copied.fetch_add(1, Ordering::Relaxed);
 		self.inner
@@ -549,6 +559,16 @@ impl BackupStats {
 			),
 			format!("  Hashing: {} ({})", bytes_hashed, ByteSize(bytes_hashed)),
 		];
+
+		let files_link_limit_reached = self.inner.files_link_limit_reached.load(Ordering::Relaxed);
+		if files_link_limit_reached > 0 {
+			lines.push(String::new());
+			lines.push("Hardlink Limit:".to_string());
+			lines.push(format!(
+				"  Copied instead of hardlinked (existing copy had too many links): {}",
+				files_link_limit_reached
+			));
+		}
 
 		// Add sparse file statistics if any holes were detected
 		if sparse_holes_count > 0 {

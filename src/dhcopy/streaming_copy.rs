@@ -189,7 +189,7 @@ pub fn copy_file_with_streaming(
 	let existing_file = get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets);
 	let existing_path = existing_file.as_ref().map(ExistingSetFile::full_path);
 
-	let (mut hardlinked, src_hash) = stream_with_unified_pipeline(StreamPipelineArgs {
+	let (outcome, src_hash) = stream_with_unified_pipeline(StreamPipelineArgs {
 		src_path,
 		dst_path,
 		existing_file: existing_file
@@ -200,18 +200,24 @@ pub fn copy_file_with_streaming(
 	})?;
 
 	// If not hardlinked to the same path, look for the same content anywhere
-	// in any existing set (moved/renamed files, or content seen before)
+	// in any existing set (moved/renamed files, or content seen before).
+	// Skipped if the content was found but its inode is already full of links.
+	let mut outcome = outcome;
 	let mut moved_from: Option<ExistingSetFile> = None;
-	if !hardlinked && let Some(found) = context.existing_sets.find_by_hash(&src_hash) {
+	if outcome == LinkOutcome::Copied
+		&& let Some(found) = context.existing_sets.find_by_hash(&src_hash)
+	{
 		let found_full_path = found.full_path();
 		if found_full_path.is_file() {
 			// Remove the copied file and create hardlink instead
 			fs::remove_file(dst_path)?;
-			create_hardlink(&found_full_path, dst_path)?;
-			hardlinked = true;
-			moved_from = Some(found);
+			outcome = link_or_copy(&found_full_path, dst_path, &context.stats)?;
+			if outcome == LinkOutcome::Hardlinked {
+				moved_from = Some(found);
+			}
 		}
 	}
+	let hardlinked = outcome == LinkOutcome::Hardlinked;
 
 	if hardlinked {
 		// The inode is shared with existing sets, so this updates them too
@@ -234,6 +240,12 @@ pub fn copy_file_with_streaming(
 			dst_path.display(),
 			found.set_name(),
 			found.rel_path.display(),
+			format_md5_hash(src_hash)
+		);
+	} else if outcome == LinkOutcome::LinkLimitReached {
+		eprintln!(
+			"  Copied: {} (existing copy has too many hardlinks, MD5: {})",
+			dst_path.display(),
 			format_md5_hash(src_hash)
 		);
 	} else if hardlinked && let Some(prev) = &existing_file {
@@ -383,6 +395,39 @@ fn format_md5_hash(hash: [u8; 16]) -> String {
 	})
 }
 
+/// How a file ended up in the new backup set
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinkOutcome {
+	Hardlinked,
+	Copied,
+	/// Matching content exists but its inode can't take another link
+	LinkLimitReached,
+}
+
+// Hardlink `dst` to the existing backed up file `existing`. If that inode has
+// reached the filesystem's link limit (e.g. 65000 on ext4, easily hit by
+// identical small files such as empty ones), copy it instead.
+fn link_or_copy(existing: &Path, dst: &Path, stats: &BackupStats) -> io::Result<LinkOutcome> {
+	link_or_copy_with(create_hardlink, existing, dst, stats)
+}
+
+fn link_or_copy_with(
+	link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+	existing: &Path,
+	dst: &Path,
+	stats: &BackupStats,
+) -> io::Result<LinkOutcome> {
+	match link(existing, dst) {
+		Ok(()) => Ok(LinkOutcome::Hardlinked),
+		Err(e) if e.kind() == io::ErrorKind::TooManyLinks => {
+			stats.add_file_link_limit_reached();
+			fs::copy(existing, dst)?;
+			Ok(LinkOutcome::LinkLimitReached)
+		}
+		Err(e) => Err(e),
+	}
+}
+
 // Helper function to create a hardlink (or copy on non-Unix platforms)
 fn create_hardlink(src: &Path, dst: &Path) -> io::Result<()> {
 	#[cfg(unix)]
@@ -398,8 +443,8 @@ fn create_hardlink(src: &Path, dst: &Path) -> io::Result<()> {
 }
 
 // Unified streaming pipeline that reads the file once, computes MD5, and potentially copies
-// Returns (hardlinked, src_hash)
-fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [u8; 16])> {
+// Returns (outcome, src_hash)
+fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOutcome, [u8; 16])> {
 	let StreamPipelineArgs {
 		src_path,
 		dst_path,
@@ -440,8 +485,7 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 			// Size matches, check mtime
 			if files_match_by_mtime(&src_metadata, &prev_metadata) {
 				// Trust the timestamp - skip MD5 check and hardlink immediately
-				create_hardlink(prev_p, dst_path)?;
-				return Ok((true, prev_md5));
+				return Ok((link_or_copy(prev_p, dst_path, stats)?, prev_md5));
 			} else {
 				// mtime changed, need to check hash
 				stats.add_file_mtime_changed();
@@ -543,11 +587,10 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 			fs::remove_file(dst_path)?;
 		}
 		// Create a hardlink instead
-		create_hardlink(prev, dst_path)?;
-		return Ok((true, src_hash));
+		return Ok((link_or_copy(prev, dst_path, stats)?, src_hash));
 	}
 
-	Ok((false, src_hash))
+	Ok((LinkOutcome::Copied, src_hash))
 }
 
 /// Check if a block is all zeros (for sparse file detection)
@@ -834,4 +877,41 @@ fn writer_thread(
 	file.set_len(file_position)?;
 
 	Ok(())
+}
+
+#[cfg(test)]
+mod link_or_copy_tests {
+	use super::*;
+	use tempfile::tempdir;
+
+	fn stats_for(dir: &Path) -> BackupStats {
+		BackupStats::new(&dir.join("set"), "set", 0, Duration::ZERO, None)
+	}
+
+	#[test]
+	fn copies_when_link_limit_reached() {
+		let dir = tempdir().unwrap();
+		let existing = dir.path().join("existing");
+		let dst = dir.path().join("dst");
+		fs::write(&existing, "content").unwrap();
+		let stats = stats_for(dir.path());
+
+		let too_many_links = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::TooManyLinks));
+		let outcome = link_or_copy_with(too_many_links, &existing, &dst, &stats).unwrap();
+
+		assert_eq!(outcome, LinkOutcome::LinkLimitReached);
+		assert_eq!(fs::read_to_string(&dst).unwrap(), "content");
+	}
+
+	#[test]
+	fn other_link_errors_still_fail() {
+		let dir = tempdir().unwrap();
+		let stats = stats_for(dir.path());
+
+		let denied = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+		let result =
+			link_or_copy_with(denied, &dir.path().join("a"), &dir.path().join("b"), &stats);
+
+		assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+	}
 }
