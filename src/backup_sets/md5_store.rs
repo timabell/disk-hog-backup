@@ -84,16 +84,25 @@ impl Md5Store {
 		})?;
 		let reader = BufReader::new(file);
 
-		for line in reader.lines() {
+		for (line_number, line) in reader.lines().enumerate() {
 			let line = line?;
 			if line.trim().is_empty() || line.starts_with('#') {
 				continue;
 			}
 
-			if let Some((hash, path)) = Self::parse_md5_line(&line) {
-				store.hash_to_path.insert(hash, path.clone());
-				store.hashes.insert(path, hash);
-			}
+			let Some((hash, path)) = Self::parse_md5_line(&line) else {
+				return Err(io::Error::new(
+					io::ErrorKind::InvalidData,
+					format!(
+						"Invalid line {} in MD5 list {}: {:?}",
+						line_number + 1,
+						md5_file_path.display(),
+						line
+					),
+				));
+			};
+			store.hash_to_path.insert(hash, path.clone());
+			store.hashes.insert(path, hash);
 		}
 
 		Ok(store)
@@ -339,13 +348,14 @@ mod tests {
 			writeln!(file, "0102030405060708090a0b0c0d0e0f10").unwrap();
 		}
 
-		let store = Md5Store::load_from_backup(&backup_path).unwrap();
-
-		assert!(store.get_hash(Path::new("valid_file.txt")).is_some());
+		let err = Md5Store::load_from_backup(&backup_path)
+			.err()
+			.expect("Invalid MD5 list should fail to load");
+		assert_eq!(err.kind(), io::ErrorKind::InvalidData);
 		assert!(
-			store
-				.get_hash(Path::new("file_with_invalid_hash.txt"))
-				.is_none()
+			err.to_string().contains("line 4"),
+			"Error should give the line number: {}",
+			err
 		);
 	}
 
