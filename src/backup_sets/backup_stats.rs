@@ -81,6 +81,14 @@ struct BackupStatsInner {
 	// Disk space tracking (mutable, protected by Mutex)
 	disk_space: Mutex<DiskSpaceInfo>,
 
+	// Backup set folder, used to look up free space on the target disk
+	backup_root: PathBuf,
+
+	// Free space on the target disk for the live progress display, with when
+	// it was last looked up. Looking it up lists every mounted disk, so it's
+	// only refreshed every LIVE_DISK_SPACE_REFRESH.
+	live_available: Mutex<Option<(Instant, Option<u64>)>>,
+
 	// Auto-deleted backup sets (mutable, protected by Mutex)
 	deleted_sets: Mutex<Vec<String>>,
 
@@ -96,6 +104,9 @@ struct BackupStatsInner {
 	// Inaccessible files (permission denied during processing)
 	inaccessible_files: Mutex<Vec<PathBuf>>,
 }
+
+/// How often the live progress display looks up free space on the target disk
+const LIVE_DISK_SPACE_REFRESH: Duration = Duration::from_secs(1);
 
 struct DiskSpaceInfo {
 	initial: Option<DiskSpace>,
@@ -172,6 +183,8 @@ impl BackupStats {
 					final_space: None,
 					md5_store_size: None,
 				}),
+				backup_root: backup_root.to_path_buf(),
+				live_available: Mutex::new(None),
 				deleted_sets: Mutex::new(Vec::new()),
 				disk_identity: Mutex::new(None),
 				existing_sets: Mutex::new(Vec::new()),
@@ -850,7 +863,16 @@ impl BackupStats {
 		}
 	}
 
-	fn format_progress_display(total_bytes: u64, processed: u64, elapsed: Duration) -> String {
+	/// `available` is the free space on the target disk, if known
+	fn format_progress_display(
+		total_bytes: u64,
+		processed: u64,
+		elapsed: Duration,
+		available: Option<u64>,
+	) -> String {
+		let free_str = available
+			.map(|bytes| format!(" | Free: {}", ByteSize(bytes)))
+			.unwrap_or_default();
 		let processed_gb = processed as f64 / 1_000_000_000.0;
 		let total_gb = total_bytes as f64 / 1_000_000_000.0;
 		let elapsed_str = Self::format_duration(elapsed);
@@ -883,19 +905,26 @@ impl BackupStats {
 			let eta_str = eta_timestamp.format("%H:%M:%S").to_string();
 
 			format!(
-				"\rProgress: {:.2}GB of {:.2}GB ({:.1}%) @ {} | Time: elapsed {}, remaining {}, ETA {}",
-				processed_gb, total_gb, percentage, rate_str, elapsed_str, remaining_str, eta_str
+				"\rProgress: {:.2}GB of {:.2}GB ({:.1}%) @ {} | Time: elapsed {}, remaining {}, ETA {}{}",
+				processed_gb,
+				total_gb,
+				percentage,
+				rate_str,
+				elapsed_str,
+				remaining_str,
+				eta_str,
+				free_str
 			)
 		} else if total_bytes > 0 {
 			let percentage = (processed as f64 / total_bytes as f64) * 100.0;
 			format!(
-				"\rProgress: {:.2}GB of {:.2}GB ({:.1}%) | Time: {}",
-				processed_gb, total_gb, percentage, elapsed_str
+				"\rProgress: {:.2}GB of {:.2}GB ({:.1}%) | Time: {}{}",
+				processed_gb, total_gb, percentage, elapsed_str, free_str
 			)
 		} else {
 			format!(
-				"\rProgress: {:.2}GB processed - {}",
-				processed_gb, elapsed_str
+				"\rProgress: {:.2}GB processed - {}{}",
+				processed_gb, elapsed_str, free_str
 			)
 		}
 	}
@@ -912,8 +941,31 @@ impl BackupStats {
 
 		eprint!(
 			"{}",
-			Self::format_progress_display(self.inner.total_bytes, processed, self.elapsed())
+			Self::format_progress_display(
+				self.inner.total_bytes,
+				processed,
+				self.elapsed(),
+				self.live_available()
+			)
 		);
+	}
+
+	/// Free space on the target disk, looked up at most once per
+	/// LIVE_DISK_SPACE_REFRESH as the progress display is redrawn often.
+	fn live_available(&self) -> Option<u64> {
+		let mut cached = self.inner.live_available.lock().ok()?;
+		match *cached {
+			Some((looked_up, available)) if looked_up.elapsed() < LIVE_DISK_SPACE_REFRESH => {
+				available
+			}
+			_ => {
+				let available = crate::disk_space::get_disk_space(&self.inner.backup_root)
+					.ok()
+					.map(|space| space.available);
+				*cached = Some((Instant::now(), available));
+				available
+			}
+		}
 	}
 
 	/// Clear the progress display line before printing a log message
@@ -1208,7 +1260,7 @@ mod tests {
 		let processed: u64 = 500_000_000; // 500 MB
 		let elapsed = Duration::from_secs(2);
 
-		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed);
+		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed, None);
 		// Rate: 500MB / 2s = 250MB/s
 		// Remaining: 500MB at 250MB/s = 2s
 		// ETA will be current time + 2s (we can't test exact time, just format)
@@ -1222,7 +1274,7 @@ mod tests {
 		let processed: u64 = 0;
 		let elapsed = Duration::from_secs(1);
 
-		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed);
+		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed, None);
 		assert_eq!(
 			result,
 			"\rProgress: 0.00GB of 1.00GB (0.0%) | Time: 00:00:01.000"
@@ -1236,8 +1288,40 @@ mod tests {
 		let processed: u64 = 500_000_000; // 500 MB
 		let elapsed = Duration::from_secs(1);
 
-		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed);
+		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed, None);
 		assert_eq!(result, "\rProgress: 0.50GB processed - 00:00:01.000");
+	}
+
+	#[test]
+	fn test_format_progress_display_with_free_space() {
+		let total_bytes: u64 = 1_000_000_000; // 1 GB
+		let processed: u64 = 0;
+		let elapsed = Duration::from_secs(1);
+		let available = Some(2 * 1024 * 1024 * 1024); // 2 GiB
+
+		let result =
+			BackupStats::format_progress_display(total_bytes, processed, elapsed, available);
+		assert_eq!(
+			result,
+			"\rProgress: 0.00GB of 1.00GB (0.0%) | Time: 00:00:01.000 | Free: 2.0 GiB"
+		);
+	}
+
+	#[test]
+	fn test_format_progress_display_with_rate_and_free_space() {
+		let total_bytes: u64 = 1_000_000_000; // 1 GB
+		let processed: u64 = 500_000_000; // 500 MB
+		let elapsed = Duration::from_secs(2);
+		let available = Some(1024 * 1024); // 1 MiB
+
+		let result =
+			BackupStats::format_progress_display(total_bytes, processed, elapsed, available);
+		assert!(result.starts_with("\rProgress: 0.50GB of 1.00GB (50.0%) @ 250.00MB/s"));
+		assert!(
+			result.ends_with(" | Free: 1.0 MiB"),
+			"Free space should be shown last, got: {}",
+			result
+		);
 	}
 
 	#[test]
@@ -1248,7 +1332,7 @@ mod tests {
 		let processed: u64 = 1_500_000_000; // 1.5 GB (more than total!)
 		let elapsed = Duration::from_secs(1);
 
-		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed);
+		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed, None);
 		// Should show 150% and 0 remaining time (saturating_sub gives 0)
 		// Rate: 1.5GB / 1s = 1.5GB/s
 		// Remaining: 0 bytes (saturating_sub)
