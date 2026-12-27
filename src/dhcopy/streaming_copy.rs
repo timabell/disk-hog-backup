@@ -141,6 +141,8 @@ struct StreamPipelineArgs<'a> {
 	dst_path: &'a Path,
 	/// Path of the file at the same relative path in an existing set, with its hash
 	existing_file: Option<(&'a Path, [u8; 16])>,
+	/// Hash the file even if size and mtime match the existing copy
+	full_hash: bool,
 	stats: &'a BackupStats,
 }
 
@@ -196,6 +198,7 @@ pub fn copy_file_with_streaming(
 			.as_ref()
 			.zip(existing_path.as_deref())
 			.map(|(prev, path)| (path, prev.md5)),
+		full_hash: config.options.full_hash,
 		stats: &context.stats,
 	})?;
 
@@ -442,6 +445,51 @@ fn create_hardlink(src: &Path, dst: &Path) -> io::Result<()> {
 	}
 }
 
+/// How a source file's metadata differs from its copy in an existing set
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MetadataChange {
+	/// Same size and mtime
+	None,
+	Size,
+	/// Same size, different mtime
+	Mtime,
+}
+
+fn compare_metadata(
+	src_path: &Path,
+	prev_path: &Path,
+	stats: &BackupStats,
+) -> io::Result<MetadataChange> {
+	let src_metadata = match src_path.metadata() {
+		Ok(m) => m,
+		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
+			// File vanished during hardlink check - track and return error
+			stats.add_vanished_file(src_path.to_path_buf());
+			return Err(io::Error::new(
+				io::ErrorKind::NotFound,
+				"Source file vanished",
+			));
+		}
+		Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
+			// File is inaccessible - propagate error to be handled by caller
+			return Err(io::Error::new(
+				io::ErrorKind::PermissionDenied,
+				format!("Permission denied reading metadata: {}", src_path.display()),
+			));
+		}
+		Err(e) => return Err(e),
+	};
+	let prev_metadata = prev_path.metadata()?;
+
+	Ok(if src_metadata.len() != prev_metadata.len() {
+		MetadataChange::Size
+	} else if !files_match_by_mtime(&src_metadata, &prev_metadata) {
+		MetadataChange::Mtime
+	} else {
+		MetadataChange::None
+	})
+}
+
 // Unified streaming pipeline that reads the file once, computes MD5, and potentially copies
 // Returns (outcome, src_hash)
 fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOutcome, [u8; 16])> {
@@ -449,56 +497,34 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOut
 		src_path,
 		dst_path,
 		existing_file,
+		full_hash,
 		stats,
 	} = args;
 	let prev_path = existing_file.map(|(path, _)| path);
 
-	// Track whether size changed - if so, don't compare MD5
-	let mut size_changed = false;
+	let change = match existing_file {
+		Some((prev_p, _)) => Some(compare_metadata(src_path, prev_p, stats)?),
+		None => None,
+	};
 
 	// See: https://github.com/timabell/disk-hog-backup/issues/58
-	// Optimization: If mtime and size match, trust that file is unchanged and skip MD5
-	if let Some((prev_p, prev_md5)) = existing_file {
-		let src_metadata = match src_path.metadata() {
-			Ok(m) => m,
-			Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
-				// File vanished during hardlink check - track and return error
-				stats.add_vanished_file(src_path.to_path_buf());
-				return Err(io::Error::new(
-					io::ErrorKind::NotFound,
-					"Source file vanished",
-				));
-			}
-			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
-				// File is inaccessible - propagate error to be handled by caller
-				return Err(io::Error::new(
-					io::ErrorKind::PermissionDenied,
-					format!("Permission denied reading metadata: {}", src_path.display()),
-				));
-			}
-			Err(e) => return Err(e),
-		};
-		let prev_metadata = prev_p.metadata()?;
-
-		// Check if size matches
-		if src_metadata.len() == prev_metadata.len() {
-			// Size matches, check mtime
-			if files_match_by_mtime(&src_metadata, &prev_metadata) {
-				// Trust the timestamp - skip MD5 check and hardlink immediately
-				return Ok((link_or_copy(prev_p, dst_path, stats)?, prev_md5));
-			} else {
-				// mtime changed, need to check hash
-				stats.add_file_mtime_changed();
-			}
-		} else {
-			// Size changed - don't compare MD5
-			stats.add_file_size_changed();
-			size_changed = true;
-		}
-	} else if existing_file.is_none() {
-		// New file - no previous backup
-		stats.add_file_new();
+	// Optimization: if size and mtime match, trust that the file is unchanged,
+	// skip the MD5 and hardlink immediately. --full-hash turns this off.
+	if !full_hash
+		&& change == Some(MetadataChange::None)
+		&& let Some((prev_p, prev_md5)) = existing_file
+	{
+		return Ok((link_or_copy(prev_p, dst_path, stats)?, prev_md5));
 	}
+
+	match change {
+		None => stats.add_file_new(),
+		Some(MetadataChange::Size) => stats.add_file_size_changed(),
+		Some(MetadataChange::Mtime) => stats.add_file_mtime_changed(),
+		Some(MetadataChange::None) => {} // only hashed because of --full-hash
+	}
+	// A different size means different content, so don't compare MD5
+	let size_changed = change == Some(MetadataChange::Size);
 
 	// Only set expected_md5 if size didn't change
 	let expected_md5 = if !size_changed {

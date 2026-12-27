@@ -1832,3 +1832,70 @@ fn test_no_size_check_skips_size_calculation() -> io::Result<()> {
 	assert!(stats.contains("Size Calc: skipped"), "Stats:\n{}", stats);
 	Ok(())
 }
+
+#[test]
+fn test_full_hash_detects_change_hidden_by_restored_mtime() -> Result<(), Box<dyn std::error::Error>>
+{
+	// Content changed but size and mtime are the same as the backed up copy,
+	// so only hashing can tell it changed.
+	// https://github.com/timabell/disk-hog-backup/issues/85
+	let source = create_tmp_folder("full_hash_source")?;
+	let backup_root = create_tmp_folder("full_hash_backups")?;
+	create_test_file(&source, "sneaky.txt", "original")?;
+	let sneaky = Path::new(&source).join("sneaky.txt");
+
+	run_backup_at(&source, &backup_root, "2026-01-01T10:00:00Z").success();
+
+	let mtime = fs::metadata(&sneaky)?.modified()?;
+	fs::write(&sneaky, "MODIFIED")?; // same length
+	fs::File::options()
+		.write(true)
+		.open(&sneaky)?
+		.set_modified(mtime)?;
+
+	// Default: matching size and mtime are trusted, so the stale copy is linked
+	run_backup_at(&source, &backup_root, "2026-01-02T10:00:00Z").success();
+	let first = Path::new(&backup_root).join("dhb-set-20260101-100000/sneaky.txt");
+	let second = Path::new(&backup_root).join("dhb-set-20260102-100000/sneaky.txt");
+	assert_eq!(get_inode(&first)?, get_inode(&second)?);
+	assert_eq!(fs::read_to_string(&second)?, "original");
+
+	// --full-hash: the changed content is noticed and copied
+	disk_hog_backup_cmd()
+		.env("DHB_TEST_TIMESTAMP", "2026-01-03T10:00:00Z")
+		.arg("--source")
+		.arg(&source)
+		.arg("--destination")
+		.arg(&backup_root)
+		.arg("--full-hash")
+		.assert()
+		.success();
+	let third = Path::new(&backup_root).join("dhb-set-20260103-100000/sneaky.txt");
+	assert_ne!(get_inode(&first)?, get_inode(&third)?);
+	assert_eq!(fs::read_to_string(&third)?, "MODIFIED");
+
+	Ok(())
+}
+
+#[test]
+fn test_full_hash_still_hardlinks_unchanged_files() -> Result<(), Box<dyn std::error::Error>> {
+	let source = create_tmp_folder("full_hash_unchanged_source")?;
+	let backup_root = create_tmp_folder("full_hash_unchanged_backups")?;
+	create_test_file(&source, "same.txt", "unchanged content")?;
+
+	run_backup_at(&source, &backup_root, "2026-01-01T10:00:00Z").success();
+	disk_hog_backup_cmd()
+		.env("DHB_TEST_TIMESTAMP", "2026-01-02T10:00:00Z")
+		.arg("--source")
+		.arg(&source)
+		.arg("--destination")
+		.arg(&backup_root)
+		.arg("--full-hash")
+		.assert()
+		.success();
+
+	let first = Path::new(&backup_root).join("dhb-set-20260101-100000/same.txt");
+	let second = Path::new(&backup_root).join("dhb-set-20260102-100000/same.txt");
+	assert_eq!(get_inode(&first)?, get_inode(&second)?);
+	Ok(())
+}

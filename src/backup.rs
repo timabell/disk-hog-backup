@@ -17,6 +17,9 @@ pub struct BackupOptions {
 	/// Don't add up the size of the source before starting (no progress
 	/// percentage or ETA)
 	pub skip_size_check: bool,
+	/// Always hash source files instead of trusting a matching size and
+	/// mtime to mean a file is unchanged
+	pub full_hash: bool,
 }
 
 /// Performs a backup from source to destination.

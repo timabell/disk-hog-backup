@@ -22,6 +22,10 @@ struct Args {
 	/// large sources, but progress won't show a percentage or ETA
 	#[arg(long)]
 	no_size_check: bool,
+	/// Always hash source files to decide whether they changed, instead of
+	/// trusting a matching size and modification time
+	#[arg(long)]
+	full_hash: bool,
 }
 
 fn main() {
@@ -35,6 +39,7 @@ fn main() {
 	let options = BackupOptions {
 		auto_delete: args.auto_delete,
 		skip_size_check: args.no_size_check,
+		full_hash: args.full_hash,
 	};
 
 	match backup(&args.source, &args.destination, &options) {
