@@ -24,8 +24,12 @@ const GLOBAL_MAX_BUFFER: usize = 4 * 1024 * 1024 * 1024; // 4GB across all files
 // The per-file queues must not cap read-ahead below the global budget:
 // at 32 chunks they held only 8MB, so a single large file could never use
 // the 4GB buffer. Size them from the budget instead and let the global
-// memory throttle in the reader be the real limit.
+// memory throttle in the reader be the real limit. Each chunk is counted
+// twice against the budget (the writer's copy plus the hasher's chunk),
+// so the budget holds about 2GB of file data in flight, as
+// MAX_IN_FLIGHT_CHUNKS chunks.
 pub(crate) const MAX_QUEUE_CHUNKS: usize = GLOBAL_MAX_BUFFER / CHUNK_SIZE;
+pub(crate) const MAX_IN_FLIGHT_CHUNKS: usize = GLOBAL_MAX_BUFFER / (2 * CHUNK_SIZE);
 const SPARSE_BLOCK_SIZE: usize = 4096; // 4KB blocks for sparse detection (matches typical filesystem block size)
 
 /// Operations sent to the writer thread for sparse-aware file writing.
@@ -189,6 +193,8 @@ struct StreamPipelineArgs<'a> {
 	existing_file: Option<(&'a Path, [u8; 16])>,
 	/// Hash the file even if size and mtime match the existing copy
 	full_hash: bool,
+	/// Size of the source file, to size the queues to it
+	file_size: u64,
 	stats: &'a BackupStats,
 }
 
@@ -244,6 +250,7 @@ pub fn copy_file_with_streaming(
 			.zip(existing_path.as_deref())
 			.map(|(prev, path)| (path, prev.md5)),
 		full_hash: config.options.full_hash,
+		file_size,
 		stats: &context.stats,
 	})?;
 
@@ -544,6 +551,7 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOut
 		dst_path,
 		existing_file,
 		full_hash,
+		file_size,
 		stats,
 	} = args;
 	let prev_path = existing_file.map(|(path, _)| path);
@@ -583,8 +591,12 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOut
 	// Use Arc to share chunks between writer and hasher without cloning data
 	// Channels carry Result to propagate I/O errors from threads
 	// Writer receives WriteOp for sparse-aware writing, hasher receives raw chunks
-	let (writer_tx, writer_rx) = bounded::<Result<WriteOp, io::Error>>(MAX_QUEUE_CHUNKS);
-	let (hasher_tx, hasher_rx) = bounded::<Result<Arc<Vec<u8>>, io::Error>>(MAX_QUEUE_CHUNKS);
+	// Size the queues to the file: a bounded channel preallocates its
+	// slots, and a small file should not pay for 16384 of them. The byte
+	// budget in the reader remains the real limit for large files.
+	let queue_chunks = (file_size as usize / CHUNK_SIZE + 2).min(MAX_QUEUE_CHUNKS);
+	let (writer_tx, writer_rx) = bounded::<Result<WriteOp, io::Error>>(queue_chunks);
+	let (hasher_tx, hasher_rx) = bounded::<Result<Arc<Vec<u8>>, io::Error>>(queue_chunks);
 	let (md5_tx, md5_rx) = bounded::<Result<[u8; 16], io::Error>>(1);
 
 	let global_memory = &GLOBAL_MEMORY_USAGE;
@@ -1000,6 +1012,44 @@ mod link_or_copy_tests {
 
 		assert_eq!(outcome, LinkOutcome::LinkLimitReached);
 		assert_eq!(fs::read_to_string(&dst).unwrap(), "content");
+	}
+
+	#[test]
+	fn memory_accounting_balances_after_copy() {
+		// The reader counts each chunk twice against GLOBAL_MAX_BUFFER
+		// (writer copy + hasher chunk) and each consumer releases its
+		// share. If a release is lost the counter leaks towards the
+		// budget and later readers stall in the throttle loop, so a
+		// multi-chunk copy must return the counter to its start value.
+		let dir = tempdir().unwrap();
+		let src = dir.path().join("src");
+		let dst = dir.path().join("dst");
+		let data: Vec<u8> = (0..4 * CHUNK_SIZE + 123).map(|i| (i % 251) as u8).collect();
+		fs::write(&src, &data).unwrap();
+		let stats = stats_for(dir.path());
+
+		let before = GLOBAL_MEMORY_USAGE.load(Ordering::SeqCst);
+		let (outcome, _hash) = stream_with_unified_pipeline(StreamPipelineArgs {
+			src_path: &src,
+			dst_path: &dst,
+			existing_file: None,
+			full_hash: false,
+			file_size: data.len() as u64,
+			stats: &stats,
+		})
+		.unwrap();
+		assert_eq!(outcome, LinkOutcome::Copied);
+		assert_eq!(fs::read(&dst).unwrap(), data);
+
+		// The counter is a shared static; poll briefly in case another
+		// test is mid-copy, but a leak would never drain.
+		let deadline = std::time::Instant::now() + Duration::from_secs(5);
+		while GLOBAL_MEMORY_USAGE.load(Ordering::SeqCst) != before
+			&& std::time::Instant::now() < deadline
+		{
+			thread::sleep(Duration::from_millis(10));
+		}
+		assert_eq!(GLOBAL_MEMORY_USAGE.load(Ordering::SeqCst), before);
 	}
 
 	#[test]

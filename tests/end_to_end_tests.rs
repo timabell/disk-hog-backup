@@ -969,8 +969,8 @@ Pipeline:
   Assessment: Pipeline appears well-tuned
 
 Queue Stats:
-  Writer Queue: Avg: X.X/16384 (XX.X%) | Peak: X/16384
-  Hasher Queue: Avg: X.X/16384 (XX.X%) | Peak: X/16384
+  Writer Queue: Avg: X.X/8192 (XX.X%) | Peak: X/8192
+  Hasher Queue: Avg: X.X/8192 (XX.X%) | Peak: X/8192
 
 
 Disk Space:
