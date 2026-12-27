@@ -67,20 +67,32 @@ impl Md5Store {
 
 		let md5_file_path = get_md5_file_path(backup_path);
 
-		if md5_file_path.exists() {
-			let file = File::open(&md5_file_path)?;
-			let reader = BufReader::new(file);
+		// Fail loudly: without the MD5 list nothing can be hardlinked, and silently
+		// copying everything instead can fill the disk.
+		let file = File::open(&md5_file_path).map_err(|e| {
+			io::Error::new(
+				e.kind(),
+				format!(
+					"Backup set {} has no readable MD5 list at {}: {}. \
+					 It is needed for hardlinking. Restore or regenerate it, \
+					 or move the set out of the backup folder.",
+					backup_path.display(),
+					md5_file_path.display(),
+					e
+				),
+			)
+		})?;
+		let reader = BufReader::new(file);
 
-			for line in reader.lines() {
-				let line = line?;
-				if line.trim().is_empty() || line.starts_with('#') {
-					continue;
-				}
+		for line in reader.lines() {
+			let line = line?;
+			if line.trim().is_empty() || line.starts_with('#') {
+				continue;
+			}
 
-				if let Some((hash, path)) = Self::parse_md5_line(&line) {
-					store.hash_to_path.insert(hash, path.clone());
-					store.hashes.insert(path, hash);
-				}
+			if let Some((hash, path)) = Self::parse_md5_line(&line) {
+				store.hash_to_path.insert(hash, path.clone());
+				store.hashes.insert(path, hash);
 			}
 		}
 
@@ -334,6 +346,22 @@ mod tests {
 			store
 				.get_hash(Path::new("file_with_invalid_hash.txt"))
 				.is_none()
+		);
+	}
+
+	#[test]
+	fn test_md5_store_missing_file_is_an_error() {
+		let temp_dir = tempdir().unwrap();
+		let backup_path = temp_dir.path().join("dhb-set-test");
+		std::fs::create_dir(&backup_path).unwrap();
+
+		let err = Md5Store::load_from_backup(&backup_path)
+			.err()
+			.expect("Missing MD5 list should fail to load");
+		assert!(
+			err.to_string().contains("dhb-set-test"),
+			"Error should name the set: {}",
+			err
 		);
 	}
 

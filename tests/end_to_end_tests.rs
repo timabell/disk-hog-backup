@@ -1591,3 +1591,42 @@ fn test_interrupted_backup_leaves_wip_folder() -> io::Result<()> {
 
 	Ok(())
 }
+
+fn run_backup_at(source: &str, backup_root: &str, timestamp: &str) -> assert_cmd::assert::Assert {
+	disk_hog_backup_cmd()
+		.env("DHB_TEST_TIMESTAMP", timestamp)
+		.arg("--source")
+		.arg(source)
+		.arg("--destination")
+		.arg(backup_root)
+		.assert()
+}
+
+#[test]
+fn test_fails_early_when_existing_set_has_no_md5_list() -> io::Result<()> {
+	// Without the MD5 list we can't hardlink, so we'd silently copy everything.
+	let source = create_tmp_folder("no_md5_source")?;
+	let backup_root = create_tmp_folder("no_md5_backups")?;
+	create_test_file(&source, "file.txt", "content")?;
+
+	run_backup_at(&source, &backup_root, "2026-01-01T10:00:00Z").success();
+	fs::remove_file(Path::new(&backup_root).join("dhb-set-20260101-100000.md5"))?;
+
+	let output = run_backup_at(&source, &backup_root, "2026-01-02T10:00:00Z")
+		.failure()
+		.get_output()
+		.clone();
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	assert!(
+		stderr.contains("dhb-set-20260101-100000"),
+		"Error should name the set missing its MD5 list, got:\n{}",
+		stderr
+	);
+	assert!(
+		stderr.contains("MD5 list"),
+		"Error should explain the MD5 list is missing, got:\n{}",
+		stderr
+	);
+
+	Ok(())
+}
