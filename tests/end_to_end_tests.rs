@@ -1729,3 +1729,68 @@ fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::er
 	assert!(stats.contains("  UUID:"));
 	Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn test_hardlinked_file_metadata_matches_source() -> Result<(), Box<dyn std::error::Error>> {
+	// Matching content is always hardlinked; the shared inode's metadata is
+	// updated to match the source being backed up
+	use std::os::unix::fs::PermissionsExt;
+
+	let source = create_tmp_folder("hardlink_meta_source")?;
+	let backup_root = create_tmp_folder("hardlink_meta_backups")?;
+	create_test_file(&source, "chmodded.txt", "chmodded content")?;
+	create_test_file(&source, "old/moved.txt", "moved content")?;
+	let chmodded = Path::new(&source).join("chmodded.txt");
+	fs::set_permissions(&chmodded, fs::Permissions::from_mode(0o644))?;
+
+	run_backup_at(&source, &backup_root, "2026-01-01T10:00:00Z").success();
+
+	// Permissions change only (mtime untouched, so the mtime+size shortcut applies)
+	fs::set_permissions(&chmodded, fs::Permissions::from_mode(0o600))?;
+	// Move, change permissions and mtime
+	fs::create_dir_all(Path::new(&source).join("new"))?;
+	let moved = Path::new(&source).join("new/moved.txt");
+	fs::rename(Path::new(&source).join("old/moved.txt"), &moved)?;
+	fs::set_permissions(&moved, fs::Permissions::from_mode(0o640))?;
+	let new_mtime = time::SystemTime::UNIX_EPOCH + time::Duration::from_secs(1_700_000_000);
+	fs::File::options()
+		.write(true)
+		.open(&moved)?
+		.set_modified(new_mtime)?;
+
+	run_backup_at(&source, &backup_root, "2026-01-02T10:00:00Z").success();
+
+	let first_set = Path::new(&backup_root).join("dhb-set-20260101-100000");
+	let second_set = Path::new(&backup_root).join("dhb-set-20260102-100000");
+
+	let backed_up = second_set.join("chmodded.txt");
+	assert_eq!(
+		get_inode(&first_set.join("chmodded.txt"))?,
+		get_inode(&backed_up)?,
+		"Same content should be hardlinked"
+	);
+	assert_eq!(
+		fs::metadata(&backed_up)?.permissions().mode() & 0o777,
+		0o600,
+		"Hardlinked file should have the source's permissions"
+	);
+
+	let backed_up = second_set.join("new/moved.txt");
+	assert_eq!(
+		get_inode(&first_set.join("old/moved.txt"))?,
+		get_inode(&backed_up)?,
+		"Moved file with same content should be hardlinked"
+	);
+	assert_eq!(
+		fs::metadata(&backed_up)?.permissions().mode() & 0o777,
+		0o640,
+		"Hardlinked moved file should have the source's permissions"
+	);
+	assert_eq!(
+		fs::metadata(&backed_up)?.modified()?,
+		new_mtime,
+		"Hardlinked moved file should have the source's mtime"
+	);
+	Ok(())
+}

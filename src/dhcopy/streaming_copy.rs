@@ -214,6 +214,8 @@ pub fn copy_file_with_streaming(
 	}
 
 	if hardlinked {
+		// The inode is shared with existing sets, so this updates them too
+		sync_hardlink_metadata(src_path, dst_path, &context.stats)?;
 		if moved_from.is_some() {
 			context.stats.add_file_hardlinked_moved(file_size);
 		} else {
@@ -344,6 +346,35 @@ fn copy_file_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> 
 	Ok(())
 }
 
+// Bring a hardlinked file's metadata (permissions, timestamps) in line with
+// the source, changing only what differs. The inode is shared with every
+// set linked to it, so this deliberately updates those too.
+fn sync_hardlink_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> io::Result<()> {
+	let src_metadata = match fs::metadata(src_path) {
+		Ok(m) => m,
+		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
+			stats.add_vanished_file(src_path.to_path_buf());
+			return Ok(());
+		}
+		Err(e) => return Err(e),
+	};
+	let dst_metadata = fs::metadata(dst_path)?;
+
+	#[cfg(unix)]
+	if src_metadata.permissions() != dst_metadata.permissions() {
+		fs::set_permissions(dst_path, src_metadata.permissions())?;
+	}
+
+	if !files_match_by_mtime(&src_metadata, &dst_metadata) {
+		let times = fs::FileTimes::new()
+			.set_accessed(src_metadata.accessed()?)
+			.set_modified(src_metadata.modified()?);
+		fs::set_times(dst_path, times)?;
+	}
+
+	Ok(())
+}
+
 // Helper function to format MD5 hash as a hex string
 fn format_md5_hash(hash: [u8; 16]) -> String {
 	hash.iter().fold(String::new(), |mut output, b| {
@@ -377,9 +408,8 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 	} = args;
 	let prev_path = existing_file.map(|(path, _)| path);
 
-	// Track whether size or mtime changed - if so, don't compare MD5 (size) or update mtime (mtime)
+	// Track whether size changed - if so, don't compare MD5
 	let mut size_changed = false;
-	let mut mtime_changed = false;
 
 	// See: https://github.com/timabell/disk-hog-backup/issues/58
 	// Optimization: If mtime and size match, trust that file is unchanged and skip MD5
@@ -415,7 +445,6 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 			} else {
 				// mtime changed, need to check hash
 				stats.add_file_mtime_changed();
-				mtime_changed = true;
 			}
 		} else {
 			// Size changed - don't compare MD5
@@ -515,10 +544,6 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(bool, [
 		}
 		// Create a hardlink instead
 		create_hardlink(prev, dst_path)?;
-		// If mtime changed, update the metadata on the hardlinked file
-		if mtime_changed {
-			copy_file_metadata(src_path, dst_path, stats)?;
-		}
 		return Ok((true, src_hash));
 	}
 
