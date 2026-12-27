@@ -2005,5 +2005,104 @@ fn test_full_hash_still_hardlinks_unchanged_files() -> Result<(), Box<dyn std::e
 	let first = Path::new(&backup_root).join("dhb-set-20260101-100000/same.txt");
 	let second = Path::new(&backup_root).join("dhb-set-20260102-100000/same.txt");
 	assert_eq!(get_inode(&first)?, get_inode(&second)?);
+
+	Ok(())
+}
+
+/// Whether the tests are running as root, which can read files regardless of
+/// their permissions so permission-denied cases can't be set up.
+#[cfg(unix)]
+fn running_as_root() -> bool {
+	fs::read_to_string("/proc/self/status")
+		.ok()
+		.and_then(|status| {
+			status
+				.lines()
+				.find(|line| line.starts_with("Uid:"))
+				.and_then(|line| line.split_whitespace().nth(2).map(|euid| euid == "0"))
+		})
+		.unwrap_or(false)
+}
+
+/// Restores a path's permissions when dropped so temp folders can be cleaned
+/// up even if the test fails part way through.
+#[cfg(unix)]
+struct RestorePermissions(std::path::PathBuf, u32);
+
+#[cfg(unix)]
+impl Drop for RestorePermissions {
+	fn drop(&mut self) {
+		use std::os::unix::fs::PermissionsExt;
+		let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(self.1));
+	}
+}
+
+/// Regression test for https://github.com/timabell/disk-hog-backup/issues/89
+/// Unreadable files and folders are skipped and reported, and the rest of the
+/// backup still completes.
+#[cfg(unix)]
+#[test]
+fn test_backup_skips_inaccessible_files_and_folders() -> io::Result<()> {
+	use std::os::unix::fs::PermissionsExt;
+
+	assert!(
+		!running_as_root(),
+		"This test can't run as root: root can read files regardless of their permissions, so unreadable files can't be set up. Run the tests as an ordinary user."
+	);
+
+	let source = create_tmp_folder("source_inaccessible")?;
+	create_test_file(&source, "readable.txt", "readable")?;
+	create_test_file(&source, "unreadable.txt", "secret")?;
+	create_test_file(&source, "locked/hidden.txt", "hidden")?;
+	create_test_file(&source, "open/nested.txt", "nested")?;
+
+	let unreadable_file = Path::new(&source).join("unreadable.txt");
+	let locked_dir = Path::new(&source).join("locked");
+	fs::set_permissions(&unreadable_file, fs::Permissions::from_mode(0o000))?;
+	let _restore_file = RestorePermissions(unreadable_file.clone(), 0o644);
+	fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000))?;
+	let _restore_dir = RestorePermissions(locked_dir.clone(), 0o755);
+
+	let backup_root = create_tmp_folder("backups_inaccessible")?;
+	let output = run_backup_at(&source, &backup_root, "2025-01-01T00:00:00Z")
+		.success()
+		.get_output()
+		.clone();
+	let stderr = String::from_utf8_lossy(&output.stderr);
+
+	let backup_set = Path::new(&backup_root).join("dhb-set-20250101-000000");
+	assert_eq!(
+		fs::read_to_string(backup_set.join("readable.txt"))?,
+		"readable"
+	);
+	assert_eq!(
+		fs::read_to_string(backup_set.join("open/nested.txt"))?,
+		"nested"
+	);
+
+	assert!(
+		!backup_set.join("unreadable.txt").exists(),
+		"Unreadable file should not be in the backup"
+	);
+	assert!(
+		!backup_set.join("locked/hidden.txt").exists(),
+		"Contents of unreadable folder should not be in the backup"
+	);
+
+	let warning = stderr
+		.split("paths were inaccessible (permission denied)")
+		.nth(1)
+		.unwrap_or_else(|| panic!("Should warn about inaccessible paths, got:\n{}", stderr));
+	assert!(
+		warning.contains(&unreadable_file.display().to_string()),
+		"Should list the unreadable file, got:\n{}",
+		warning
+	);
+	assert!(
+		warning.contains(&locked_dir.display().to_string()),
+		"Should list the unreadable folder, got:\n{}",
+		warning
+	);
+
 	Ok(())
 }
