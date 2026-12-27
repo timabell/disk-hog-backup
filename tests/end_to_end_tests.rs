@@ -2177,3 +2177,115 @@ fn test_backup_skips_inaccessible_files_and_folders() -> io::Result<()> {
 
 	Ok(())
 }
+
+#[test]
+fn test_nested_dhbignore_files() -> io::Result<()> {
+	// Arrange
+	let source = create_tmp_folder("source_nested_ignore")?;
+	let destination = create_tmp_folder("backups_nested_ignore")?;
+
+	create_test_file(
+		&source,
+		".dhbignore",
+		r#"
+*.root-ignored
+*.log
+"#,
+	)?;
+	create_test_file(
+		&source,
+		"sub/.dhbignore",
+		r#"
+# applies anywhere within sub/
+*.sub-ignored
+cache/
+# relative to sub/, not the source root
+/local-only.txt
+deeper/specific.txt
+# re-include something the root ignores
+!keep.log
+"#,
+	)?;
+
+	let ignored_files = vec![
+		// root patterns still apply in subdirectories
+		"a.root-ignored",
+		"sub/a.root-ignored",
+		"sub/deeper/a.root-ignored",
+		"other/a.root-ignored",
+		"unimportant.log",
+		"sub/unimportant.log",
+		// nested patterns apply within their subtree
+		"sub/a.sub-ignored",
+		"sub/deeper/a.sub-ignored",
+		"sub/cache/thing.txt",
+		"sub/deeper/cache/thing.txt",
+		// anchored nested patterns are relative to their .dhbignore
+		"sub/local-only.txt",
+		"sub/deeper/specific.txt",
+	];
+	for path in &ignored_files {
+		create_test_file(&source, path, "ignored file")?;
+	}
+
+	let kept_files = vec![
+		// nested patterns don't apply to the parent or siblings
+		"a.sub-ignored",
+		"other/a.sub-ignored",
+		"cache-not-dir/thing.txt",
+		"other/cache/thing.txt",
+		// anchored nested patterns don't apply elsewhere
+		"local-only.txt",
+		"sub/deeper/local-only.txt",
+		"other/local-only.txt",
+		"deeper/specific.txt",
+		"sub/other/deeper/specific.txt",
+		// nested negation overrides root pattern within its subtree only
+		"sub/keep.log",
+		"sub/deeper/keep.log",
+	];
+	for path in &kept_files {
+		create_test_file(&source, path, "kept file")?;
+	}
+	create_test_file(&source, "keep.log", "ignored at root")?;
+
+	// Act
+	disk_hog_backup_cmd()
+		.arg("--source")
+		.arg(&source)
+		.arg("--destination")
+		.arg(&destination)
+		.assert()
+		.success();
+
+	// Assert
+	let backup_sets = get_backup_sets(&destination)?;
+	let backup_set = backup_sets
+		.first()
+		.expect("Should have created a backup set");
+
+	assert!(
+		!backup_set.path().join("keep.log").exists(),
+		"'keep.log' at the root should still be ignored by the root *.log"
+	);
+	assert!(
+		backup_set.path().join("sub/.dhbignore").exists(),
+		"the nested .dhbignore itself should be backed up"
+	);
+	for path in ignored_files {
+		assert!(
+			!backup_set.path().join(path).exists(),
+			"'{}' should be ignored",
+			path
+		);
+	}
+	for path in kept_files {
+		assert!(
+			backup_set.path().join(path).exists(),
+			"'{}' should be kept",
+			path
+		);
+	}
+
+	Ok(())
+}
