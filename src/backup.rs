@@ -75,10 +75,23 @@ pub fn backup(source: &str, dest: &str, options: &BackupOptions) -> io::Result<S
 		},
 	)?;
 
+	// Make sure everything is really on the disk before the set is marked
+	// complete, or unplugging the disk soon after could leave a "complete"
+	// set with empty or partial files.
+	eprintln!("Flushing writes to the backup disk...");
+	sync_filesystem(Path::new(dest))?;
+
 	// Backup completed successfully - rename backup set folder from wip_ to final name
 	// (MD5 and stats files already use the final name via session_id)
 	let final_backup_set_path = Path::new(dest).join(&backup_set_name);
 	fs::rename(&wip_backup_set_path, &final_backup_set_path)?;
+	sync_filesystem(Path::new(dest))?;
 
 	Ok(backup_set_name)
+}
+
+/// Flush all buffered writes for the filesystem containing `path` to disk.
+fn sync_filesystem(path: &Path) -> io::Result<()> {
+	rustix::fs::syncfs(fs::File::open(path)?)?;
+	Ok(())
 }
