@@ -117,7 +117,7 @@ fn ensure_space_for_file(
 		let sets = set_manager::list_backup_sets(backup_root)?;
 		let mut rng = rand::rng();
 		let to_delete =
-			set_manager::select_set_to_delete(&sets, &mut rng, 2.0, exclude_from_deletion);
+			set_manager::select_set_to_delete(&sets, &mut rng, 2.0, exclude_from_deletion)?;
 
 		// Delete the selected set
 		if let Some(set) = to_delete {

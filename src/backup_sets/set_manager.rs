@@ -20,18 +20,17 @@ pub fn list_backup_sets(dest: &Path) -> io::Result<Vec<BackupSetInfo>> {
 
 	for entry in entries {
 		let entry = entry?;
-		let metadata = entry.metadata()?;
-
-		if !metadata.is_dir() {
+		if !entry.file_type()?.is_dir() {
 			continue;
 		}
 
+		// Sets are dated only by their name. A folder with the set prefix
+		// but no valid date is an error rather than being guessed at.
 		let name = entry.file_name().to_string_lossy().to_string();
 		if !name.starts_with(BACKUP_SET_PREFIX) {
 			continue;
 		}
-
-		let created = metadata.created().unwrap_or(SystemTime::UNIX_EPOCH);
+		let created = parse_set_name_time(&name)?;
 
 		// Calculate size - will be implemented properly later
 		let size = 0;
@@ -44,10 +43,29 @@ pub fn list_backup_sets(dest: &Path) -> io::Result<Vec<BackupSetInfo>> {
 		});
 	}
 
-	// Sort by creation time (oldest first)
+	// Oldest first
 	sets.sort_by_key(|s| s.created);
 
 	Ok(sets)
+}
+
+/// When a backup set was made, from its name (dhb-set-YYYYMMDD-HHMMSS, UTC).
+/// Filesystem timestamps of set folders are never used: some filesystems
+/// don't record creation times, and copying sets to another disk resets
+/// them, which made every set look the same age and none deletable (#105).
+fn parse_set_name_time(name: &str) -> io::Result<SystemTime> {
+	let invalid = || {
+		io::Error::new(
+			io::ErrorKind::InvalidData,
+			format!(
+				"'{name}' is not a valid backup set name (expected {BACKUP_SET_PREFIX}YYYYMMDD-HHMMSS)"
+			),
+		)
+	};
+	let timestamp = name.strip_prefix(BACKUP_SET_PREFIX).ok_or_else(invalid)?;
+	let time =
+		chrono::NaiveDateTime::parse_from_str(timestamp, "%Y%m%d-%H%M%S").map_err(|_| invalid())?;
+	Ok(time.and_utc().into())
 }
 
 /// Calculate the deletion weight for a backup set
@@ -68,6 +86,8 @@ pub fn calculate_deletion_weight(time_span_days: f64, exponent: f64) -> f64 {
 /// have higher deletion probability.
 ///
 /// Returns the selected set, or None if no sets can be deleted.
+/// Errors if the weights can't pick between deletable sets, which can't
+/// happen with sets dated by their unique names.
 /// Preserves all backup sets in `exclude_from_deletion` (typically the current
 /// in-progress backup and the previous backup used for hard-linking).
 ///
@@ -77,10 +97,10 @@ pub fn select_set_to_delete<R: rand::Rng>(
 	rng: &mut R,
 	exponent: f64,
 	exclude_from_deletion: &[&Path],
-) -> Option<BackupSetInfo> {
+) -> io::Result<Option<BackupSetInfo>> {
 	// Must preserve at least 1 set for hard-linking
 	if sets.len() <= 1 {
-		return None;
+		return Ok(None);
 	}
 
 	// Calculate time spans and weights for each backup
@@ -118,9 +138,18 @@ pub fn select_set_to_delete<R: rand::Rng>(
 	// Calculate total weight
 	let total_weight: f64 = deletable.iter().map(|(_, w)| w).sum();
 
+	if deletable.is_empty() {
+		return Ok(None);
+	}
 	if total_weight <= 0.0 {
-		// No valid weights
-		return None;
+		return Err(io::Error::other(format!(
+			"Auto-delete could not choose a backup set to delete: every deletable set has zero weight ({})",
+			deletable
+				.iter()
+				.map(|(set, _)| set.name.as_str())
+				.collect::<Vec<_>>()
+				.join(", ")
+		)));
 	}
 
 	// Select a random value in [0, total_weight)
@@ -131,12 +160,12 @@ pub fn select_set_to_delete<R: rand::Rng>(
 	for (set, weight) in &deletable {
 		cumulative += weight;
 		if random_value < cumulative {
-			return Some((*set).clone());
+			return Ok(Some((*set).clone()));
 		}
 	}
 
-	// Fallback: return the last deletable set (shouldn't normally reach here)
-	deletable.last().map(|(set, _)| (*set).clone())
+	// Floating point rounding can leave random_value just past the last sum
+	Ok(deletable.last().map(|(set, _)| (*set).clone()))
 }
 
 /// Delete a backup set atomically (remove the entire directory)
@@ -201,7 +230,7 @@ mod tests {
 		}];
 
 		let mut rng = ChaCha8Rng::seed_from_u64(42);
-		let result = select_set_to_delete(&sets, &mut rng, 2.0, &[]);
+		let result = select_set_to_delete(&sets, &mut rng, 2.0, &[]).unwrap();
 
 		// Never delete the last (only) set
 		assert!(result.is_none());
@@ -231,7 +260,7 @@ mod tests {
 		];
 
 		let mut rng = ChaCha8Rng::seed_from_u64(42);
-		let result = select_set_to_delete(&sets, &mut rng, 2.0, &[]);
+		let result = select_set_to_delete(&sets, &mut rng, 2.0, &[]).unwrap();
 
 		// Should select exactly one set
 		assert!(result.is_some());
@@ -268,11 +297,80 @@ mod tests {
 		// Exclude the most recent to test preservation
 		let most_recent = &sets[sets.len() - 1];
 		let exclude = vec![most_recent.path.as_path()];
-		let result = select_set_to_delete(&sets, &mut rng, 2.0, &exclude);
+		let result = select_set_to_delete(&sets, &mut rng, 2.0, &exclude).unwrap();
 
 		// Most recent set should never be selected since it's excluded
 		assert!(result.is_some());
 		assert_ne!(result.unwrap().name, most_recent.name);
+	}
+
+	#[test]
+	fn test_set_time_comes_from_name() {
+		let time = parse_set_name_time("dhb-set-20251108-220000").unwrap();
+		let expected: SystemTime = chrono::DateTime::parse_from_rfc3339("2025-11-08T22:00:00Z")
+			.unwrap()
+			.into();
+		assert_eq!(time, expected);
+		assert!(parse_set_name_time("dhb-set-garbage").is_err());
+		assert!(parse_set_name_time("wip_dhb-set-20251108-220000").is_err());
+	}
+
+	#[test]
+	fn test_list_backup_sets_dates_sets_only_by_name() -> io::Result<()> {
+		let dir = tempfile::tempdir()?;
+		// Created newest first, so filesystem times are the reverse of the names
+		for name in ["dhb-set-20260410-011651", "dhb-set-20251108-220000"] {
+			fs::create_dir(dir.path().join(name))?;
+		}
+		fs::create_dir(dir.path().join("wip_dhb-set-20261011-205538"))?;
+
+		let sets = list_backup_sets(dir.path())?;
+
+		let names: Vec<_> = sets.iter().map(|s| s.name.as_str()).collect();
+		assert_eq!(
+			names,
+			["dhb-set-20251108-220000", "dhb-set-20260410-011651"]
+		);
+		Ok(())
+	}
+
+	#[test]
+	fn test_list_backup_sets_errors_on_set_without_valid_date() -> io::Result<()> {
+		let dir = tempfile::tempdir()?;
+		fs::create_dir(dir.path().join("dhb-set-20251108-220000"))?;
+		fs::create_dir(dir.path().join("dhb-set-not-a-date"))?;
+
+		let err = list_backup_sets(dir.path()).unwrap_err();
+
+		assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+		assert!(err.to_string().contains("dhb-set-not-a-date"));
+		Ok(())
+	}
+
+	#[test]
+	fn test_errors_when_weights_are_all_zero() {
+		// Set names are unique so this can't happen; if it does, fail loudly
+		// rather than silently deleting nothing as before (#105)
+		let sets = vec![
+			BackupSetInfo {
+				name: "a".to_string(),
+				path: PathBuf::from("/tmp/a"),
+				created: SystemTime::UNIX_EPOCH,
+				size: 0,
+			},
+			BackupSetInfo {
+				name: "b".to_string(),
+				path: PathBuf::from("/tmp/b"),
+				created: SystemTime::UNIX_EPOCH,
+				size: 0,
+			},
+		];
+		let mut rng = ChaCha8Rng::seed_from_u64(42);
+		let exclude = [Path::new("/tmp/b")];
+
+		let result = select_set_to_delete(&sets, &mut rng, 2.0, &exclude);
+
+		assert!(result.is_err());
 	}
 
 	#[test]
@@ -293,7 +391,7 @@ mod tests {
 		];
 
 		let mut rng = ChaCha8Rng::seed_from_u64(42);
-		let result = select_set_to_delete(&sets, &mut rng, 2.0, &[]);
+		let result = select_set_to_delete(&sets, &mut rng, 2.0, &[]).unwrap();
 
 		// Should select exactly one
 		assert!(result.is_some());
