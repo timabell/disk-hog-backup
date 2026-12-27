@@ -99,14 +99,9 @@ pub(crate) struct IgnoreManager {
 
 impl IgnoreManager {
 	pub(crate) fn new() -> Self {
-		let mut manager = Self {
+		Self {
 			patterns: Vec::new(),
-		};
-
-		// Add built-in default patterns
-		manager.patterns.push(IgnorePattern::new(".cache/", None)); // Ignore .cache directories by default
-
-		manager
+		}
 	}
 
 	pub(crate) fn load_patterns_from_file(&mut self, path: &Path) -> io::Result<()> {
