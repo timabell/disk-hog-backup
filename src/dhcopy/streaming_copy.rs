@@ -550,19 +550,39 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOut
 	});
 
 	// Wait for reader to complete
-	reader_handle
+	let reader_result = reader_handle
 		.join()
-		.unwrap_or_else(|_| Err(io::Error::other("Reader thread panicked")))?;
+		.unwrap_or_else(|_| Err(io::Error::other("Reader thread panicked")));
 
 	// Wait for hasher to complete and get MD5
-	let src_hash = hasher_handle
+	let hasher_result = hasher_handle
 		.join()
-		.unwrap_or_else(|_| Err(io::Error::other("Hasher thread panicked")))?;
+		.unwrap_or_else(|_| Err(io::Error::other("Hasher thread panicked")));
 
 	// Receive computed MD5 from channel (hasher already sent it)
-	let computed_md5 = md5_rx
+	let md5_result = md5_rx
 		.recv()
-		.map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "MD5 channel closed"))??; // Double ? to unwrap Result<Result<T, E>, E>
+		.map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "MD5 channel closed"))
+		.and_then(|md5| md5);
+
+	let (src_hash, computed_md5) = match reader_result
+		.and(hasher_result)
+		.and_then(|src_hash| md5_result.map(|computed_md5| (src_hash, computed_md5)))
+	{
+		Ok(hashes) => hashes,
+		Err(e) => {
+			// The source couldn't be read (e.g. permission denied). Wait for the
+			// writer to stop, then remove the partial copy so it isn't mistaken
+			// for a backed up file.
+			let _ = writer_handle.join();
+			match fs::remove_file(dst_path) {
+				Ok(()) => {}
+				Err(ref remove_err) if remove_err.kind() == io::ErrorKind::NotFound => {}
+				Err(remove_err) => return Err(remove_err),
+			}
+			return Err(e);
+		}
+	};
 
 	// Compare with expected MD5 and decide on cancellation
 	let files_match = expected_md5 == Some(computed_md5);

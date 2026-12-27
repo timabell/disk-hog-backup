@@ -38,8 +38,19 @@ fn calculate_directory_size_recursive(
 	ignore_manager: &IgnoreManager,
 	total_size: &mut u64,
 ) -> io::Result<()> {
-	for entry in fs::read_dir(current_path)? {
-		let entry = entry?;
+	// Unreadable folders and entries are skipped here; the backup itself
+	// reports them as inaccessible when it gets to them.
+	let entries = match fs::read_dir(current_path) {
+		Ok(entries) => entries,
+		Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+		Err(e) => return Err(e),
+	};
+	for entry in entries {
+		let entry = match entry {
+			Ok(entry) => entry,
+			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => continue,
+			Err(e) => return Err(e),
+		};
 		let entry_path = entry.path();
 
 		// Skip ignored paths
