@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::backup::BackupOptions;
 use crate::backup_sets::existing_sets::ExistingSets;
-use crate::dhcopy::streaming_copy::{BackupContext, copy_file_with_streaming};
+use crate::dhcopy::streaming_copy::{BackupContext, copy_file_with_streaming, ensure_space};
 
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
@@ -200,6 +200,15 @@ pub fn backup_folder(
 	// Clear the progress display before showing final summary
 	context.stats.clear_progress_display();
 
+	// The MD5 list can be hundreds of MB; without it the set is unusable
+	if copy_config.options.auto_delete {
+		ensure_space(
+			context.md5_store_estimated_size(),
+			Path::new(copy_config.backup_root),
+			dest_path,
+			&mut context,
+		)?;
+	}
 	context.save_md5_store()?;
 
 	// Capture MD5 store file size

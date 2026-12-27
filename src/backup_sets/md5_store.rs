@@ -147,6 +147,15 @@ impl Md5Store {
 		Ok(())
 	}
 
+	/// Roughly how many bytes `save` will write: one "<hash>  <path>" line
+	/// per file. Used to make room on the backup disk before saving.
+	pub fn estimated_size(&self) -> u64 {
+		self.hashes
+			.keys()
+			.map(|path| 32 + 2 + path.as_os_str().len() as u64 + 2)
+			.sum()
+	}
+
 	pub fn add_hash(&mut self, rel_path: &Path, hash: [u8; 16]) {
 		self.hashes.insert(rel_path.to_path_buf(), hash);
 	}
