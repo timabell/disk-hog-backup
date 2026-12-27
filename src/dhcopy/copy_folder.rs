@@ -128,6 +128,16 @@ pub fn backup_folder(
 
 	// Create or initialize the backup context once at the top level
 	let dest_path = Path::new(dest);
+	let existing_set_names = existing_sets
+		.sets()
+		.iter()
+		.map(|set| {
+			set.file_name()
+				.unwrap_or_default()
+				.to_string_lossy()
+				.to_string()
+		})
+		.collect();
 	let mut context = BackupContext::new(
 		dest_path,
 		existing_sets,
@@ -136,6 +146,11 @@ pub fn backup_folder(
 		size_calc_duration,
 		initial_disk_space,
 	);
+	context.stats.set_existing_sets(existing_set_names);
+	match crate::disk_space::get_disk_identity(Path::new(auto_delete_config.backup_root)) {
+		Ok(identity) => context.stats.set_disk_identity(identity),
+		Err(e) => eprintln!("Warning: could not identify backup disk: {}", e),
+	}
 
 	// Track ignored paths
 	let mut ignored_paths = HashSet::new();

@@ -890,6 +890,11 @@ fn test_backup_stats_functionality() -> io::Result<()> {
 		.unwrap()
 		.replace_all(&normalized, "${1}X.X XB");
 
+	// Normalize backup disk details (depend on the machine running the tests)
+	let normalized = Regex::new(r"(?m)^(  (?:Device|Mount point|Filesystem|UUID|Label):\s+).*$")
+		.unwrap()
+		.replace_all(&normalized, "${1}X");
+
 	// Strip trailing whitespace and bar chart characters from each line
 	let mut normalized = normalized
 		.lines()
@@ -966,6 +971,15 @@ Disk Space:
   Final:      X.X XB used of X.X XB total (X.X XB available)
   Backup used: X.X XB additional space
   MD5 store:   X.X XB
+
+Backup Disk:
+  Device:      X
+  Mount point: X
+  Filesystem:  X
+  UUID:        X
+  Label:       X
+
+Existing Backup Sets on Disk: 0 (newest first)
 ";
 
 	assert_eq!(
@@ -1703,5 +1717,15 @@ fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::er
 		"Hardlink output should name the source set: {}",
 		moved_line
 	);
+
+	// Stats should list the sets on this disk and which disk it was
+	// (sets live on rotated disks)
+	let stats =
+		fs::read_to_string(Path::new(&backup_root).join("dhb-set-20260103-100000-stats.txt"))?;
+	println!("Stats:\n{}", stats);
+	assert!(stats.contains("Existing Backup Sets on Disk: 2"));
+	assert!(stats.contains("  dhb-set-20260102-100000\n  dhb-set-20260101-100000\n"));
+	assert!(stats.contains("Backup Disk:"));
+	assert!(stats.contains("  UUID:"));
 	Ok(())
 }

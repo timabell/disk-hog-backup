@@ -1,4 +1,4 @@
-use crate::disk_space::DiskSpace;
+use crate::disk_space::{DiskIdentity, DiskSpace};
 use bytesize::ByteSize;
 use chrono::{DateTime, Utc};
 use std::fs::File;
@@ -81,6 +81,12 @@ struct BackupStatsInner {
 	// Auto-deleted backup sets (mutable, protected by Mutex)
 	deleted_sets: Mutex<Vec<String>>,
 
+	// Disk the backup was written to, to identify rotated disks
+	disk_identity: Mutex<Option<DiskIdentity>>,
+
+	// Backup sets that existed on the disk at the start (newest first)
+	existing_sets: Mutex<Vec<String>>,
+
 	// Vanished files (disappeared during processing)
 	vanished_files: Mutex<Vec<PathBuf>>,
 
@@ -162,6 +168,8 @@ impl BackupStats {
 					md5_store_size: None,
 				}),
 				deleted_sets: Mutex::new(Vec::new()),
+				disk_identity: Mutex::new(None),
+				existing_sets: Mutex::new(Vec::new()),
 				vanished_files: Mutex::new(Vec::new()),
 				inaccessible_files: Mutex::new(Vec::new()),
 			}),
@@ -373,6 +381,19 @@ impl BackupStats {
 		}
 	}
 
+	pub fn set_disk_identity(&self, identity: DiskIdentity) {
+		if let Ok(mut disk_identity) = self.inner.disk_identity.lock() {
+			*disk_identity = Some(identity);
+		}
+	}
+
+	/// Record the backup sets that existed on the disk at the start (newest first)
+	pub fn set_existing_sets(&self, sets: Vec<String>) {
+		if let Ok(mut existing_sets) = self.inner.existing_sets.lock() {
+			*existing_sets = sets;
+		}
+	}
+
 	pub fn add_deleted_set(&self, set_name: String) {
 		if let Ok(mut deleted_sets) = self.inner.deleted_sets.lock() {
 			deleted_sets.push(set_name);
@@ -546,6 +567,9 @@ impl BackupStats {
 
 		// Add disk space information
 		lines.extend(self.format_disk_space_info());
+
+		lines.extend(self.format_disk_identity());
+		lines.extend(self.format_existing_sets());
 
 		// Add deleted backup sets information
 		if let Ok(deleted_sets) = self.inner.deleted_sets.lock()
@@ -882,6 +906,48 @@ impl BackupStats {
 		}
 
 		eprintln!();
+	}
+
+	fn format_disk_identity(&self) -> Vec<String> {
+		let Ok(identity) = self.inner.disk_identity.lock() else {
+			return vec![];
+		};
+		let Some(identity) = identity.as_ref() else {
+			return vec![];
+		};
+		let unknown = || "unknown".to_string();
+		vec![
+			String::new(),
+			"Backup Disk:".to_string(),
+			format!("  Device:      {}", identity.device),
+			format!("  Mount point: {}", identity.mount_point.display()),
+			format!("  Filesystem:  {}", identity.file_system),
+			format!(
+				"  UUID:        {}",
+				identity.uuid.clone().unwrap_or_else(unknown)
+			),
+			format!(
+				"  Label:       {}",
+				identity.label.clone().unwrap_or_else(unknown)
+			),
+		]
+	}
+
+	fn format_existing_sets(&self) -> Vec<String> {
+		let Ok(existing_sets) = self.inner.existing_sets.lock() else {
+			return vec![];
+		};
+		let mut lines = vec![
+			String::new(),
+			format!(
+				"Existing Backup Sets on Disk: {} (newest first)",
+				existing_sets.len()
+			),
+		];
+		for name in existing_sets.iter() {
+			lines.push(format!("  {}", name));
+		}
+		lines
 	}
 
 	/// Format disk space information as strings
