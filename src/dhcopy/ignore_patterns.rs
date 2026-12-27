@@ -1,228 +1,88 @@
+use glob::{MatchOptions, Pattern};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::{fs, io};
 
-/// Pattern attributes that determine how matching is performed
-#[derive(Clone)]
-struct PatternAttributes {
-	/// Is this a directory pattern (ends with /)
-	is_directory: bool,
-	/// Is this an absolute pattern (starts with /)
-	is_absolute: bool,
-	/// Does this pattern contain wildcards (*)
-	has_wildcards: bool,
-}
-
 /// Represents a single ignore pattern
 #[derive(Clone)]
 pub(crate) struct IgnorePattern {
-	pattern: String,
-	attributes: PatternAttributes,
+	/// Glob to match, without any leading `!`, leading `/` or trailing `/`
+	glob: Pattern,
+	/// Only matches directories (pattern ends with /)
+	is_directory: bool,
+	/// Matched against the path from the source root rather than against any
+	/// single component (pattern starts with / or has a / in the middle)
+	is_anchored: bool,
 	is_negated: bool,
 }
 
 impl IgnorePattern {
 	fn new(pattern: &str) -> Self {
-		// Check if the pattern is negated
-		let is_negated = pattern.starts_with('!');
-		let pattern = if is_negated {
-			pattern[1..].to_string()
-		} else {
-			pattern.to_string()
+		let (is_negated, pattern) = match pattern.strip_prefix('!') {
+			Some(rest) => (true, rest),
+			None => (false, pattern),
 		};
-
-		// Determine pattern attributes
-		let attributes = PatternAttributes {
-			is_directory: pattern.ends_with('/'),
-			is_absolute: pattern.starts_with('/'),
-			has_wildcards: pattern.contains('*'),
+		let (is_directory, pattern) = match pattern.strip_suffix('/') {
+			Some(rest) => (true, rest),
+			None => (false, pattern),
+		};
+		let (has_leading_slash, pattern) = match pattern.strip_prefix('/') {
+			Some(rest) => (true, rest),
+			None => (false, pattern),
 		};
 
 		Self {
-			pattern,
-			attributes,
+			// A pattern that isn't a valid glob (e.g. an unclosed `[`) is
+			// matched literally
+			glob: Pattern::new(pattern)
+				.or_else(|_| Pattern::new(&Pattern::escape(pattern)))
+				.expect("escaped pattern is always valid"),
+			is_directory,
+			is_anchored: has_leading_slash || pattern.contains('/'),
 			is_negated,
 		}
 	}
 
-	/// Check if a path matches this pattern
+	/// Check if a path matches this pattern. Anything inside a matching
+	/// directory also matches.
 	fn matches(&self, path: &Path, base_dir: &Path) -> bool {
-		// Get the relative path from the base directory
 		let rel_path = match path.strip_prefix(base_dir) {
 			Ok(p) => p,
 			Err(_) => return false,
 		};
+		let components: Vec<String> = rel_path
+			.components()
+			.map(|c| c.as_os_str().to_string_lossy().into_owned())
+			.collect();
+		let last = components.len().saturating_sub(1);
 
-		let path_str = rel_path.to_string_lossy();
-		let filename = path
-			.file_name()
-			.map(|f| f.to_string_lossy())
-			.unwrap_or_default();
+		// A match on the final component (the path itself) only counts for
+		// directory patterns if the path is a directory. A match on an
+		// earlier component means the path is inside a matching directory.
+		let counts = |i: usize| i < last || !self.is_directory || path.is_dir();
 
-		// Handle absolute patterns first
-		if self.attributes.is_absolute {
-			let pattern_without_leading_slash = &self.pattern[1..];
-
-			if self.attributes.is_directory {
-				// Absolute directory pattern like "/dir/"
-				let dir_pattern =
-					&pattern_without_leading_slash[..pattern_without_leading_slash.len() - 1];
-
-				// Exact match at root level
-				if path_str == dir_pattern && path.is_dir() {
-					return true;
-				}
-
-				// Path directly under this root-level directory
-				if path_str.starts_with(&format!("{}/", dir_pattern)) {
-					return true;
-				}
-
-				return false;
-			} else {
-				// Absolute file pattern like "/file.txt"
-				return path_str == pattern_without_leading_slash;
-			}
-		}
-
-		// Handle directory patterns (non-absolute)
-		if self.attributes.is_directory {
-			return self.matches_directory(&path_str, path);
-		}
-
-		// Handle regular patterns with or without wildcards
-		if self.attributes.has_wildcards {
-			self.matches_with_wildcards(&path_str, &filename)
+		if self.is_anchored {
+			// Try the pattern against each leading part of the path
+			(0..components.len())
+				.any(|i| glob_match(&self.glob, &components[..=i].join("/")) && counts(i))
 		} else {
-			self.matches_exact(&path_str, &filename)
+			components
+				.iter()
+				.enumerate()
+				.any(|(i, component)| glob_match(&self.glob, component) && counts(i))
 		}
 	}
+}
 
-	/// Match a directory pattern (ends with /)
-	fn matches_directory(&self, path_str: &str, path: &Path) -> bool {
-		// Remove the trailing slash
-		let dir_pattern = &self.pattern[..self.pattern.len() - 1];
+/// `*` must not cross `/`, so `a/*` doesn't match `a/b/c`
+const MATCH_OPTIONS: MatchOptions = MatchOptions {
+	case_sensitive: true,
+	require_literal_separator: true,
+	require_literal_leading_dot: false,
+};
 
-		// Check if the pattern contains wildcards
-		if self.attributes.has_wildcards {
-			// With wildcards, check each component
-			let components: Vec<&str> = path_str.split('/').collect();
-
-			// Check if any component matches the wildcard pattern
-			for (i, component) in components.iter().enumerate() {
-				if self.matches_wildcard(component, dir_pattern) {
-					// If matching component isn't the last part, path is inside matching dir
-					// Or if it's the last component and it's a directory
-					if i < components.len() - 1 || path.is_dir() {
-						return true;
-					}
-				}
-			}
-			false
-		} else {
-			// Without wildcards
-
-			// Exact match for a directory
-			if path_str == dir_pattern && path.is_dir() {
-				return true;
-			}
-
-			// Path inside this directory
-			if path_str.starts_with(&format!("{}/", dir_pattern)) {
-				return true;
-			}
-
-			// Check for matching directory components
-			let components: Vec<&str> = path_str.split('/').collect();
-			for (i, &component) in components.iter().enumerate() {
-				if component == dir_pattern {
-					// If this component matches and it's not the last component,
-					// then the path is inside a directory that matches the pattern
-					// Or if it's the last component and it's a directory
-					if i < components.len() - 1 || path.is_dir() {
-						return true;
-					}
-				}
-			}
-			false
-		}
-	}
-
-	/// Match with wildcards (regular files)
-	fn matches_with_wildcards(&self, path_str: &str, filename: &str) -> bool {
-		// Check each path component against the pattern
-		let components: Vec<&str> = path_str.split('/').collect();
-
-		// Check if any component matches the pattern
-		components
-			.iter()
-			.any(|component| self.matches_wildcard(component, &self.pattern))
-			|| self.matches_wildcard(filename, &self.pattern)
-	}
-
-	/// Match exact patterns (no wildcards)
-	fn matches_exact(&self, path_str: &str, filename: &str) -> bool {
-		// Exact match for the whole path
-		if path_str == self.pattern {
-			return true;
-		}
-
-		// Check if path starts with pattern/ (direct child)
-		if path_str.starts_with(&format!("{}/", self.pattern)) {
-			return true;
-		}
-
-		// Check if any path component matches exactly
-		let components: Vec<&str> = path_str.split('/').collect();
-		if components.contains(&&self.pattern[..]) {
-			return true;
-		}
-
-		// Check if filename matches exactly
-		filename == self.pattern
-	}
-
-	/// Check if a string matches a wildcard pattern
-	fn matches_wildcard(&self, s: &str, pattern: &str) -> bool {
-		if !pattern.contains('*') {
-			return s == pattern;
-		}
-
-		// Split the pattern by * and check if the string contains all parts in order
-		let parts: Vec<&str> = pattern.split('*').collect();
-		if parts.is_empty() {
-			return true; // Pattern is just "*"
-		}
-
-		let mut remaining = s;
-
-		// Check if the pattern starts with a non-* character
-		if !pattern.starts_with('*') && !remaining.starts_with(parts[0]) {
-			return false;
-		}
-
-		// Check if the pattern ends with a non-* character
-		if !pattern.ends_with('*') && !remaining.ends_with(parts[parts.len() - 1]) {
-			return false;
-		}
-
-		// Check all parts in order
-		for part in parts {
-			if part.is_empty() {
-				continue; // Skip empty parts (consecutive *'s)
-			}
-
-			match remaining.find(part) {
-				Some(pos) => {
-					// Move past this part in the remaining string
-					remaining = &remaining[pos + part.len()..];
-				}
-				None => return false,
-			}
-		}
-
-		true
-	}
+fn glob_match(pattern: &Pattern, s: &str) -> bool {
+	pattern.matches_with(s, MATCH_OPTIONS)
 }
 
 /// Manager for ignore patterns
@@ -280,5 +140,78 @@ impl IgnoreManager {
 		}
 
 		should_ignore
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use tempfile::tempdir;
+
+	fn glob_match(pattern: &str, s: &str) -> bool {
+		IgnorePattern::new(pattern)
+			.glob
+			.matches_with(s, MATCH_OPTIONS)
+	}
+
+	#[test]
+	fn glob_star() {
+		assert!(glob_match("*.tmp", "a.tmp"));
+		assert!(glob_match("*.tmp", ".tmp"));
+		assert!(!glob_match("*.tmp", "a.tmp.txt"));
+		assert!(glob_match("bad*news", "bad-old-news"));
+		assert!(!glob_match("a*b", "a/b"), "* must not cross /");
+	}
+
+	#[test]
+	fn glob_character_class() {
+		assert!(glob_match("[Tt]rash*", "Trash"));
+		assert!(glob_match("[Tt]rash*", "trash-foo"));
+		assert!(!glob_match("[Tt]rash*", "Xrash"));
+		assert!(glob_match("file[0-9].txt", "file7.txt"));
+		assert!(!glob_match("file[0-9].txt", "fileA.txt"));
+		assert!(glob_match("[!a]b", "cb"));
+		assert!(!glob_match("[!a]b", "ab"));
+	}
+
+	#[test]
+	fn invalid_glob_is_matched_literally() {
+		assert!(glob_match("a[b", "a[b"));
+		assert!(!glob_match("a[b", "ab"));
+	}
+
+	#[test]
+	fn anchored_pattern_with_character_class() {
+		let dir = tempdir().unwrap();
+		let base = dir.path();
+		fs::create_dir_all(base.join(".local/share/Trash/files")).unwrap();
+		fs::create_dir_all(base.join(".local/share/trash-foo")).unwrap();
+		fs::create_dir_all(base.join(".local/share/keep")).unwrap();
+		fs::create_dir_all(base.join("nested/.local/share/Trash")).unwrap();
+
+		let pattern = IgnorePattern::new(".local/share/[Tt]rash*");
+		assert!(pattern.matches(&base.join(".local/share/Trash"), base));
+		assert!(pattern.matches(&base.join(".local/share/Trash/files"), base));
+		assert!(pattern.matches(&base.join(".local/share/trash-foo"), base));
+		assert!(!pattern.matches(&base.join(".local/share/keep"), base));
+		assert!(
+			!pattern.matches(&base.join("nested/.local/share/Trash"), base),
+			"pattern with a / in the middle is relative to the root"
+		);
+	}
+
+	#[test]
+	fn directory_pattern_with_character_class() {
+		let dir = tempdir().unwrap();
+		let base = dir.path();
+		fs::create_dir_all(base.join("a/Build")).unwrap();
+		fs::write(base.join("a/build"), "file not dir").unwrap();
+
+		let pattern = IgnorePattern::new("[Bb]uild/");
+		assert!(pattern.matches(&base.join("a/Build"), base));
+		assert!(
+			!pattern.matches(&base.join("a/build"), base),
+			"directory pattern must not match a file"
+		);
 	}
 }

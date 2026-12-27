@@ -680,6 +680,77 @@ alpha/delta/
 }
 
 #[test]
+fn test_dhbignore_character_classes() -> io::Result<()> {
+	// Arrange
+	let source = create_tmp_folder("source_ignore_brackets")?;
+	let destination = create_tmp_folder("backups_ignore_brackets")?;
+
+	create_test_file(
+		&source,
+		".dhbignore",
+		r#"
+.local/share/[Tt]rash*
+report[0-9].txt
+[!a]x.dat
+"#,
+	)?;
+
+	let ignored_files = vec![
+		".local/share/Trash/files/deleted.txt",
+		".local/share/trash-foo/deleted.txt",
+		"report1.txt",
+		"nested/report9.txt",
+		"bx.dat",
+	];
+	for path in &ignored_files {
+		create_test_file(&source, path, "ignored file")?;
+	}
+
+	let kept_files = vec![
+		".local/share/Xrash/kept.txt",
+		".local/share/keep.txt",
+		"nested/.local/share/Trash/kept.txt",
+		"reportA.txt",
+		"ax.dat",
+	];
+	for path in &kept_files {
+		create_test_file(&source, path, "kept file")?;
+	}
+
+	// Act
+	disk_hog_backup_cmd()
+		.arg("--source")
+		.arg(&source)
+		.arg("--destination")
+		.arg(&destination)
+		.assert()
+		.success();
+
+	// Assert
+	let backup_sets = get_backup_sets(&destination)?;
+	let backup_set = backup_sets
+		.first()
+		.expect("Should have created a backup set");
+
+	for path in ignored_files {
+		assert!(
+			!backup_set.path().join(path).exists(),
+			"'{}' should be ignored",
+			path
+		);
+	}
+	for path in kept_files {
+		assert!(
+			backup_set.path().join(path).exists(),
+			"'{}' should be kept",
+			path
+		);
+	}
+
+	Ok(())
+}
+
+#[test]
 fn test_backup_of_hidden_file() -> io::Result<()> {
 	// Set up source directory with a hidden file
 	let source = create_tmp_folder("source_hidden")?;

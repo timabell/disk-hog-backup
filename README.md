@@ -187,7 +187,10 @@ Create a file named `.dhbignore` in the source folder. The ignore patterns will 
 The `.dhbignore` file supports the following pattern syntax:
 
 - `#` for comments
-- `*` as a wildcard (e.g., `*.tmp` ignores all files with the .tmp extension)
+- `*` as a wildcard (e.g., `*.tmp` ignores all files with the .tmp extension). It does not match across a `/`
+- `?` to match any single character
+- `[...]` to match one character from a set (e.g., `[Tt]rash` matches `Trash` and `trash`), including ranges (`[0-9]`) and negation (`[!a]` matches any character except `a`)
+- `/` at the start or in the middle of a pattern to match relative to the source folder only (e.g., `/tmp` or `.local/share/Trash`); otherwise the pattern matches a file or folder name at any depth
 - `/` at the end of a pattern to match directories (e.g., `build/` ignores the build directory)
 - `!` at the beginning of a pattern to negate a previous pattern (e.g., `!important.log` includes important.log even if it matches a previous pattern like `*.log`)
 
