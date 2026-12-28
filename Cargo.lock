@@ -236,6 +236,7 @@ dependencies = [
  "chrono",
  "clap",
  "glob",
+ "libc",
  "md5",
  "rand",
  "rand_chacha",

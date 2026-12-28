@@ -13,6 +13,9 @@ use bytesize::ByteSize;
 /// Default for [`BackupOptions::memory_limit`]
 pub const DEFAULT_MEMORY_LIMIT: u64 = 64 * 1024 * 1024;
 
+/// Default for [`BackupOptions::flush_interval`]
+pub const DEFAULT_FLUSH_INTERVAL: u64 = 256 * 1024 * 1024;
+
 /// Options controlling how a backup is made
 #[derive(Debug, Clone)]
 pub struct BackupOptions {
@@ -28,6 +31,10 @@ pub struct BackupOptions {
 	/// anything is written, so they're never written for nothing. Larger
 	/// files are written while they're hashed (ADR-006, Memory + stream).
 	pub memory_limit: u64,
+	/// Start writing each copy out to the backup disk every this many bytes,
+	/// so write rates are the disk's rather than memory's. 0 for never
+	/// (only the sync at the end). Linux only.
+	pub flush_interval: u64,
 }
 
 impl Default for BackupOptions {
@@ -37,6 +44,7 @@ impl Default for BackupOptions {
 			skip_size_check: false,
 			full_hash: false,
 			memory_limit: DEFAULT_MEMORY_LIMIT,
+			flush_interval: DEFAULT_FLUSH_INTERVAL,
 		}
 	}
 }
@@ -50,6 +58,16 @@ impl BackupOptions {
 			("auto-delete", on_off(self.auto_delete)),
 			("size check", on_off(!self.skip_size_check)),
 			("memory limit", ByteSize(self.memory_limit).to_string()),
+			(
+				"flush interval",
+				if !crate::dhcopy::flush::SUPPORTED {
+					"off (not supported on this OS)".to_string()
+				} else if self.flush_interval == 0 {
+					"off".to_string()
+				} else {
+					ByteSize(self.flush_interval).to_string()
+				},
+			),
 		]
 	}
 }

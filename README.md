@@ -72,6 +72,7 @@ disk-hog-backup --source <SOURCE> --destination <DESTINATION>
 - `--no-size-check`: Don't add up the size of the source before starting. The size check walks the whole source first so progress can show a percentage and ETA; skip it for large sources or unattended backups where that isn't needed.
 - `--full-hash`: Always hash source files to decide whether they changed. By default a file whose size and modification time match its copy in an existing backup set is assumed unchanged and hardlinked without being read. Use this if you don't trust modification times (e.g. tools that change content but restore the old mtime); it is slower as every file is read in full.
 - `--memory-limit <SIZE>` (default `64MiB`): Files up to this size are read into memory and hashed before anything is written, so a file whose content is already backed up (moved, renamed, touched, or a duplicate) is linked without being written. Larger files are written while they're hashed, and replaced by a link afterwards if their content turns out to be backed up already.
+- `--flush-interval <SIZE>` (default `256MiB`): While copying a file, start writing it out to the backup disk every this many bytes instead of letting the OS hold it all in memory, so the progress rate and ETA reflect the backup disk's real speed. `0` leaves it to the OS and the sync at the end of the backup. Linux only.
 
 # Examples
 

@@ -178,6 +178,13 @@ impl Counters {
 		counter.bytes.fetch_add(bytes, Ordering::Relaxed);
 	}
 
+	/// Add time to `op` without counting another call
+	pub fn add_time(&self, op: Op, elapsed: Duration) {
+		self.op(op)
+			.nanos
+			.fetch_add(elapsed.as_nanos() as u64, Ordering::Relaxed);
+	}
+
 	/// Add bytes to `op` without counting another call
 	pub fn add_bytes(&self, op: Op, bytes: u64) {
 		self.op(op).bytes.fetch_add(bytes, Ordering::Relaxed);
