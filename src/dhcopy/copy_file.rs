@@ -12,7 +12,6 @@
 //! backed up in this run.
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +23,7 @@ use crate::backup_sets::md5_store::Md5Store;
 use crate::dhcopy::copy_folder::CopyConfig;
 use crate::dhcopy::flush::Flusher;
 use crate::disk_space::DiskSpace;
+use crate::output::{FileRecord, Log, Outcome};
 use crate::report::counters::{Counters, FileCase, Op};
 
 /// Read size for files over the memory limit
@@ -37,6 +37,8 @@ pub struct BackupContext {
 	pub existing_sets: ExistingSets,
 	pub new_md5_store: Md5Store,
 	pub stats: BackupStats,
+	/// Where to log each file and anything else worth a line
+	pub log: Log,
 	/// Files already backed up in this run, by content, as paths relative
 	/// to the new set, to link duplicates to
 	this_run: HashMap<[u8; 16], PathBuf>,
@@ -55,6 +57,7 @@ impl BackupContext {
 			existing_sets,
 			new_md5_store: Md5Store::new(backup_root, session_id),
 			stats: BackupStats::new(backup_root, session_id, initial_disk_space),
+			log: Log::direct(),
 			this_run: HashMap::new(),
 			buffer: Vec::new(),
 		}
@@ -115,13 +118,12 @@ pub fn ensure_space(
 			return Ok(());
 		}
 
-		context.stats.clear_progress_line();
-		eprintln!(
+		context.log.message(format!(
 			"⚠️ Low space on backup disk (need {} plus {} headroom, have {}), auto-deleting old backup...",
 			bytesize::ByteSize(bytes),
 			bytesize::ByteSize(SPACE_HEADROOM),
 			bytesize::ByteSize(available)
-		);
+		));
 
 		let most_recent = context.existing_sets.most_recent().map(Path::to_path_buf);
 		let mut exclude: Vec<&Path> = vec![current_backup_set];
@@ -142,11 +144,10 @@ pub fn ensure_space(
 				.unwrap_or_default();
 			if available >= bytes {
 				// Only the headroom is short; it may still fit
-				eprintln!(
+				context.log.message(format!(
 					"❌ Warning: No backup sets left to auto-delete (keeping most recent {}), continuing",
 					kept
-				);
-				context.stats.update_progress_display();
+				));
 				return Ok(());
 			}
 			return Err(io::Error::new(
@@ -160,15 +161,18 @@ pub fn ensure_space(
 			));
 		};
 
-		eprintln!("🗑️ Deleting backup set: {}", set.name);
+		context
+			.log
+			.message(format!("🗑️ Deleting backup set: {}", set.name));
 		context
 			.stats
 			.counters()
 			.time(Op::AutoDelete, || set_manager::delete_backup_set(&set.path))?;
 		context.stats.add_deleted_set(set.name.clone());
 		context.existing_sets.remove_set(&set.path);
-		eprintln!("Deleted backup set {}", set.name);
-		context.stats.update_progress_display();
+		context
+			.log
+			.message(format!("Deleted backup set {}", set.name));
 	}
 }
 
@@ -203,6 +207,7 @@ pub fn copy_file(
 	config: &CopyConfig,
 	current_backup_set: &Path,
 ) -> io::Result<()> {
+	let started = Instant::now();
 	let file_size = src_metadata.len();
 
 	let (mut existing_file, mut unchanged) = get_matching_existing_file(
@@ -260,8 +265,8 @@ pub fn copy_file(
 			FileCase::Unchanged,
 			&placed,
 			FinishedFile {
-				dst_path,
 				rel_path,
+				started,
 				size: file_size,
 				hash,
 				compared_with: None,
@@ -317,7 +322,7 @@ pub fn copy_file(
 	let compared_with = existing_file
 		.as_ref()
 		.filter(|(prev, _)| prev.md5 != hash)
-		.map(|(prev, _)| (prev.md5, prev.set_name()));
+		.map(|(prev, _)| prev.set_name());
 
 	let mut placed = Placed::Copied;
 	for target in targets {
@@ -352,8 +357,8 @@ pub fn copy_file(
 		case,
 		&placed,
 		FinishedFile {
-			dst_path,
 			rel_path,
+			started,
 			size: file_size,
 			hash,
 			compared_with,
@@ -438,12 +443,12 @@ fn link_targets<'a>(
 
 /// What's needed to log and record a file once it's in the new set
 struct FinishedFile<'a> {
-	dst_path: &'a Path,
 	rel_path: &'a Path,
+	started: Instant,
 	size: u64,
 	hash: [u8; 16],
-	/// The earlier content at the same path and the set it's in, if different
-	compared_with: Option<([u8; 16], String)>,
+	/// The set holding different earlier content at the same path
+	compared_with: Option<String>,
 }
 
 fn finish_file(context: &mut BackupContext, case: FileCase, placed: &Placed, file: FinishedFile) {
@@ -463,32 +468,27 @@ fn finish_file(context: &mut BackupContext, case: FileCase, placed: &Placed, fil
 		}
 	}
 
-	stats.clear_progress_line();
-	let hash = format_md5_hash(file.hash);
-	match (placed, &file.compared_with) {
-		(Placed::Linked { description }, _) => eprintln!(
-			"  Hardlinked: {} ({}, MD5: {})",
-			file.dst_path.display(),
-			description,
-			hash
+	let (outcome, detail) = match placed {
+		Placed::Linked { description } => (Outcome::Linked, description.clone()),
+		Placed::LinkCapCopied => (
+			Outcome::Copied,
+			"existing copy has too many hardlinks".to_string(),
 		),
-		(Placed::LinkCapCopied, _) => eprintln!(
-			"  Copied: {} (existing copy has too many hardlinks, MD5: {})",
-			file.dst_path.display(),
-			hash
+		Placed::Copied => (
+			Outcome::Copied,
+			file.compared_with
+				.map(|set| format!("changed since {set}"))
+				.unwrap_or_default(),
 		),
-		(Placed::Copied, Some((prev_hash, set_name))) => eprintln!(
-			"  Copied: {} (MD5 changed: {} -> {}, compared with {})",
-			file.dst_path.display(),
-			format_md5_hash(*prev_hash),
-			hash,
-			set_name
-		),
-		(Placed::Copied, None) => {
-			eprintln!("  Copied: {} (New, MD5: {})", file.dst_path.display(), hash)
-		}
-	}
-	stats.update_progress_display();
+	};
+	context.log.file(FileRecord {
+		path: file.rel_path.to_path_buf(),
+		case,
+		outcome,
+		size: file.size,
+		elapsed: file.started.elapsed(),
+		detail,
+	});
 
 	context.new_md5_store.add_hash(file.rel_path, file.hash);
 	context
@@ -869,14 +869,6 @@ fn sync_hardlink_metadata(
 	}
 
 	Ok(())
-}
-
-// Helper function to format MD5 hash as a hex string
-fn format_md5_hash(hash: [u8; 16]) -> String {
-	hash.iter().fold(String::new(), |mut output, b| {
-		let _ = write!(output, "{:02x}", b);
-		output
-	})
 }
 
 /// How linking an unchanged file went

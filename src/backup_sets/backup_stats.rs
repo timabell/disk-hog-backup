@@ -5,7 +5,7 @@ use crate::report::environment::Environment;
 use bytesize::ByteSize;
 use chrono::{DateTime, Utc};
 use std::fs::File;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,9 +48,6 @@ struct BackupStatsInner {
 	// Design report counters (ADR-006)
 	counters: Counters,
 	report_inputs: Mutex<Option<ReportInputs>>,
-
-	// Terminal detection for interactive progress display
-	is_terminal: bool,
 
 	// Total size and file count of the source (for progress percentage),
 	// zero until the size check is done or if it's skipped
@@ -136,9 +133,6 @@ impl BackupStats {
 
 				counters: Counters::new(),
 				report_inputs: Mutex::new(None),
-
-				// Check if stderr is a terminal for interactive progress
-				is_terminal: std::io::stderr().is_terminal(),
 
 				total_bytes: AtomicU64::new(0),
 				total_files: AtomicU64::new(0),
@@ -520,7 +514,7 @@ impl BackupStats {
 			let eta_str = eta_timestamp.format("%H:%M:%S").to_string();
 
 			format!(
-				"\rProgress: {:.2}GB of {:.2}GB ({:.1}%) @ {} | Time: elapsed {}, remaining {}, ETA {}{}",
+				"Progress: {:.2}GB of {:.2}GB ({:.1}%) @ {} | Time: elapsed {}, remaining {}, ETA {}{}",
 				processed_gb,
 				total_gb,
 				percentage,
@@ -533,13 +527,13 @@ impl BackupStats {
 		} else if total_bytes > 0 {
 			let percentage = (processed as f64 / total_bytes as f64) * 100.0;
 			format!(
-				"\rProgress: {:.2}GB of {:.2}GB ({:.1}%) | Time: {}{}",
+				"Progress: {:.2}GB of {:.2}GB ({:.1}%) | Time: {}{}",
 				processed_gb, total_gb, percentage, elapsed_str, free_str
 			)
 		} else if processed > 0 {
 			// Total unknown (--no-size-check), so no percentage or ETA
 			format!(
-				"\rProgress: {:.2}GB processed @ {} | Time: elapsed {}{}",
+				"Progress: {:.2}GB processed @ {} | Time: elapsed {}{}",
 				processed_gb,
 				Self::format_rate(rate),
 				elapsed_str,
@@ -547,7 +541,7 @@ impl BackupStats {
 			)
 		} else {
 			format!(
-				"\rProgress: {:.2}GB processed - {}{}",
+				"Progress: {:.2}GB processed - {}{}",
 				processed_gb, elapsed_str, free_str
 			)
 		}
@@ -565,25 +559,18 @@ impl BackupStats {
 		}
 	}
 
-	/// Update the progress display on stderr (overwrites same line)
-	pub fn update_progress_display(&self) {
-		if !self.inner.is_terminal {
-			return;
-		}
-
+	/// The one-line progress display: bytes done of the total, rate, times
+	/// and free space
+	pub fn progress_line(&self) -> String {
 		let processed = self.inner.bytes_copied.load(Ordering::Relaxed)
 			+ self.inner.bytes_hardlinked.load(Ordering::Relaxed)
 			+ self.inner.bytes_hardlinked_moved.load(Ordering::Relaxed);
-
-		eprint!(
-			"{}",
-			Self::format_progress_display(
-				self.inner.total_bytes.load(Ordering::Relaxed),
-				processed,
-				self.elapsed(),
-				self.live_available()
-			)
-		);
+		Self::format_progress_display(
+			self.inner.total_bytes.load(Ordering::Relaxed),
+			processed,
+			self.elapsed(),
+			self.live_available(),
+		)
 	}
 
 	/// Free space on the target disk, looked up at most once per
@@ -602,25 +589,6 @@ impl BackupStats {
 				available
 			}
 		}
-	}
-
-	/// Clear the progress display line before printing a log message
-	pub fn clear_progress_line(&self) {
-		if !self.inner.is_terminal {
-			return;
-		}
-
-		// ANSI escape code to clear current line, then carriage return
-		eprint!("\x1b[2K\r");
-	}
-
-	/// Clear the progress display (move to next line on stderr)
-	pub fn clear_progress_display(&self) {
-		if !self.inner.is_terminal {
-			return;
-		}
-
-		eprintln!();
 	}
 
 	fn format_disk_identity(&self) -> Vec<String> {
@@ -844,7 +812,7 @@ mod tests {
 		// Rate: 500MB / 2s = 250MB/s
 		// Remaining: 500MB at 250MB/s = 2s
 		// ETA will be current time + 2s (we can't test exact time, just format)
-		assert!(result.starts_with("\rProgress: 0.50GB of 1.00GB (50.0%) @ 250.00MB/s | Time: elapsed 00:00:02.000, remaining 00:00:02.000, ETA "));
+		assert!(result.starts_with("Progress: 0.50GB of 1.00GB (50.0%) @ 250.00MB/s | Time: elapsed 00:00:02.000, remaining 00:00:02.000, ETA "));
 	}
 
 	#[test]
@@ -857,7 +825,7 @@ mod tests {
 		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed, None);
 		assert_eq!(
 			result,
-			"\rProgress: 0.00GB of 1.00GB (0.0%) | Time: 00:00:01.000"
+			"Progress: 0.00GB of 1.00GB (0.0%) | Time: 00:00:01.000"
 		);
 	}
 
@@ -871,14 +839,14 @@ mod tests {
 		let result = BackupStats::format_progress_display(total_bytes, processed, elapsed, None);
 		assert_eq!(
 			result,
-			"\rProgress: 0.50GB processed @ 500.00MB/s | Time: elapsed 00:00:01.000"
+			"Progress: 0.50GB processed @ 500.00MB/s | Time: elapsed 00:00:01.000"
 		);
 	}
 
 	#[test]
 	fn test_format_progress_display_no_total_nothing_processed() {
 		let result = BackupStats::format_progress_display(0, 0, Duration::from_secs(1), None);
-		assert_eq!(result, "\rProgress: 0.00GB processed - 00:00:01.000");
+		assert_eq!(result, "Progress: 0.00GB processed - 00:00:01.000");
 	}
 
 	#[test]
@@ -892,7 +860,7 @@ mod tests {
 			BackupStats::format_progress_display(total_bytes, processed, elapsed, available);
 		assert_eq!(
 			result,
-			"\rProgress: 0.00GB of 1.00GB (0.0%) | Time: 00:00:01.000 | Free: 2.0 GiB"
+			"Progress: 0.00GB of 1.00GB (0.0%) | Time: 00:00:01.000 | Free: 2.0 GiB"
 		);
 	}
 
@@ -905,7 +873,7 @@ mod tests {
 
 		let result =
 			BackupStats::format_progress_display(total_bytes, processed, elapsed, available);
-		assert!(result.starts_with("\rProgress: 0.50GB of 1.00GB (50.0%) @ 250.00MB/s"));
+		assert!(result.starts_with("Progress: 0.50GB of 1.00GB (50.0%) @ 250.00MB/s"));
 		assert!(
 			result.ends_with(" | Free: 1.0 MiB"),
 			"Free space should be shown last, got: {}",
@@ -925,6 +893,6 @@ mod tests {
 		// Should show 150% and 0 remaining time (saturating_sub gives 0)
 		// Rate: 1.5GB / 1s = 1.5GB/s
 		// Remaining: 0 bytes (saturating_sub)
-		assert!(result.starts_with("\rProgress: 1.50GB of 1.00GB (150.0%) @ 1.50GB/s | Time: elapsed 00:00:01.000, remaining 00:00:00.000, ETA "));
+		assert!(result.starts_with("Progress: 1.50GB of 1.00GB (150.0%) @ 1.50GB/s | Time: elapsed 00:00:01.000, remaining 00:00:00.000, ETA "));
 	}
 }
