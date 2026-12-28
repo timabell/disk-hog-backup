@@ -252,7 +252,7 @@ The `.dhbignore` file supports the following pattern syntax:
 
 # Development
 
-See [doc/development.md](doc/development.md) for build instructions, testing, release process, and code design.
+See [doc/dev/development.md](doc/dev/development.md) for build instructions, testing, release process, and code design.
 
 # Alternative tools
 

@@ -1,8 +1,8 @@
 # Threading Architecture
 
-Disk Hog Backup copies on **one thread**, as decided in [ADR-006](adr/0006-copy-pipeline-design.md). The operating system's read-ahead and write-back already overlap disk work with the program's own, so the copy path has no reader, hasher or writer threads, no channels and no cancel flag.
+Disk Hog Backup copies on **one thread**, as decided in [ADR-006](../adr/0006-copy-pipeline-design.md). The operating system's read-ahead and write-back already overlap disk work with the program's own, so the copy path has no reader, hasher or writer threads, no channels and no cancel flag.
 
-The multi-threaded pipeline this replaced (a reader, hasher and writer thread per file, from [ADR-001](adr/0001-streaming-copy-and-md5.md)) is described in this file's history, as of commit [9d33dbb](https://github.com/timabell/disk-hog-backup/blob/9d33dbbe4e044b9c86910b161986614db8f84059/doc/threading.md).
+The multi-threaded pipeline this replaced (a reader, hasher and writer thread per file, from [ADR-001](../adr/0001-streaming-copy-and-md5.md)) is described in this file's history, as of commit [9d33dbb](https://github.com/timabell/disk-hog-backup/blob/9d33dbbe4e044b9c86910b161986614db8f84059/doc/threading.md).
 
 ## Per file
 
@@ -27,7 +27,7 @@ flowchart TD
 - The memory limit is `--memory-limit`, 64 MiB by default.
 - Content is looked for at the same path first (touched or reverted files), then anywhere in an earlier set (moved or renamed), then among files already backed up in this run (duplicates).
 - A link that fails because the inode has too many links falls back to a copy.
-- Holes (all-zero 4 KiB blocks) are skipped when writing, so sparse files stay sparse ([ADR-005](adr/0005-sparse-file-preservation.md)).
+- Holes (all-zero 4 KiB blocks) are skipped when writing, so sparse files stay sparse ([ADR-005](../adr/0005-sparse-file-preservation.md)).
 
 ## Measurement
 
@@ -35,4 +35,4 @@ Every call to either disk, every read, write and hash, is timed into the design 
 
 ## Output thread
 
-The copy thread doesn't print. It sends one record per file (and any messages) into a bounded buffer, and an output thread writes them: as plain buffered lines, or as the live dashboard of [ADR-007](adr/0007-live-dashboard.md) when stdout and stderr are both terminals. The output thread redraws every 200ms, reading the design report's counters and the current file from shared state; it never touches either disk, so the copy path stays single-threaded. If the buffer fills, the copy waits rather than dropping log lines.
+The copy thread doesn't print. It sends one record per file (and any messages) into a bounded buffer, and an output thread writes them: as plain buffered lines, or as the live dashboard of [ADR-007](../adr/0007-live-dashboard.md) when stdout and stderr are both terminals. The output thread redraws every 200ms, reading the design report's counters and the current file from shared state; it never touches either disk, so the copy path stays single-threaded. If the buffer fills, the copy waits rather than dropping log lines.

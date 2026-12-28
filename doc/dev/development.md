@@ -71,5 +71,5 @@ Valid footers:
 ## Code Design
 
 * [Outside-in-tests](https://pod.0x5.uk/25)
-* [Architecture Decision Records (ADRs)](adr/)
+* [Architecture Decision Records (ADRs)](../adr/)
 * [Threading Architecture](threading.md) - How each file is copied, on one thread
