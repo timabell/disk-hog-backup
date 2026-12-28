@@ -86,11 +86,13 @@ fn calculate_directory_size_recursive(
 			continue;
 		}
 
+		// The type comes with the directory listing on most filesystems
+		let file_type = counters.time(Op::SrcMeta, || entry.file_type())?;
+
 		// Skip special files on Unix
 		#[cfg(unix)]
 		{
 			use std::os::unix::fs::FileTypeExt;
-			let file_type = entry.file_type()?;
 			if file_type.is_fifo()
 				|| file_type.is_socket()
 				|| file_type.is_block_device()
@@ -100,10 +102,10 @@ fn calculate_directory_size_recursive(
 			}
 		}
 
-		if counters.time(Op::SrcMeta, || entry_path.is_symlink()) {
+		if file_type.is_symlink() {
 			// Skip symlinks (we don't count their target size)
 			continue;
-		} else if counters.time(Op::SrcMeta, || entry_path.is_dir()) {
+		} else if file_type.is_dir() {
 			let local_ignore_manager =
 				load_ignore_file(&entry_path, ignore_manager.clone(), counters)?;
 
@@ -117,7 +119,7 @@ fn calculate_directory_size_recursive(
 			)?;
 		} else {
 			// Regular file - add its size
-			if let Ok(metadata) = counters.time(Op::SrcMeta, || entry_path.metadata()) {
+			if let Ok(metadata) = counters.time(Op::SrcMeta, || entry.metadata()) {
 				totals.bytes += metadata.len();
 				totals.files += 1;
 			}
@@ -351,26 +353,29 @@ fn process_directory_recursive(
 		// Construct the destination path
 		let entry_dest_path = dest_path.join(rel_path);
 
+		// The type comes with the directory listing on most filesystems, so
+		// this usually needs no call to the disk
+		let file_type = match counters.time(Op::SrcMeta, || entry.file_type()) {
+			Ok(ft) => ft,
+			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
+				context
+					.stats
+					.add_inaccessible_file(entry_path.to_path_buf());
+				context.stats.clear_progress_line();
+				eprintln!(
+					"Skipping inaccessible file (permission denied): {}",
+					entry_path.display()
+				);
+				context.stats.update_progress_display();
+				continue;
+			}
+			Err(e) => return Err(e),
+		};
+
 		// Skip named pipes (FIFOs) and other special files
 		#[cfg(unix)]
 		{
 			use std::os::unix::fs::FileTypeExt;
-			let file_type = match counters.time(Op::SrcMeta, || entry.file_type()) {
-				Ok(ft) => ft,
-				Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
-					context
-						.stats
-						.add_inaccessible_file(entry_path.to_path_buf());
-					context.stats.clear_progress_line();
-					eprintln!(
-						"Skipping inaccessible file (permission denied): {}",
-						entry_path.display()
-					);
-					context.stats.update_progress_display();
-					continue;
-				}
-				Err(e) => return Err(e),
-			};
 			if file_type.is_fifo()
 				|| file_type.is_socket()
 				|| file_type.is_block_device()
@@ -388,7 +393,7 @@ fn process_directory_recursive(
 			}
 		}
 
-		if counters.time(Op::SrcMeta, || entry_path.is_symlink()) {
+		if file_type.is_symlink() {
 			let target = match counters.time(Op::SrcMeta, || fs::read_link(&entry_path)) {
 				Ok(t) => t,
 				Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
@@ -417,7 +422,7 @@ fn process_directory_recursive(
 					symlink_file(&target, &entry_dest_path)
 				}
 			})?;
-		} else if counters.time(Op::SrcMeta, || entry_path.is_dir()) {
+		} else if file_type.is_dir() {
 			// Create the directory in the destination
 			counters.time(Op::DstMeta, || fs::create_dir_all(&entry_dest_path))?;
 
@@ -437,13 +442,10 @@ fn process_directory_recursive(
 				test_abort_after,
 			)?;
 		} else {
-			// Ensure parent directories exist
-			if let Some(parent) = entry_dest_path.parent() {
-				counters.time(Op::DstMeta, || fs::create_dir_all(parent))?;
-			}
-
-			// Output the full path of the file being processed with size
-			let metadata = match counters.time(Op::SrcMeta, || entry_path.metadata()) {
+			// The one lookup of the source file's metadata, reused for the
+			// rest of the backup of this file. The parent folder was created
+			// on the way in.
+			let metadata = match counters.time(Op::SrcMeta, || entry.metadata()) {
 				Ok(m) => m,
 				Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
 					// File vanished between directory scan and processing
@@ -477,6 +479,7 @@ fn process_directory_recursive(
 			// Copy the file with streaming
 			if let Err(e) = copy_file_with_streaming(
 				&entry_path,
+				&metadata,
 				&entry_dest_path,
 				rel_path,
 				context,

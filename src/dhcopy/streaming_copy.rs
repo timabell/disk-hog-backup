@@ -173,73 +173,73 @@ pub fn ensure_space(
 
 struct StreamPipelineArgs<'a> {
 	src_path: &'a Path,
+	src_metadata: &'a fs::Metadata,
 	dst_path: &'a Path,
-	/// Path of the file at the same relative path in an existing set, with its hash
-	existing_file: Option<(&'a Path, [u8; 16])>,
+	/// Path of the file at the same relative path in an existing set, with
+	/// its hash and metadata
+	existing_file: Option<(&'a Path, [u8; 16], &'a fs::Metadata)>,
 	/// Hash the file even if size and mtime match the existing copy
 	full_hash: bool,
 	stats: &'a BackupStats,
 }
 
+/// Back up one regular file. `src_metadata` is the source file's metadata,
+/// already looked up by the caller and reused here rather than looked up
+/// again (ADR-006, Stat once).
 pub fn copy_file_with_streaming(
 	src_path: &Path,
+	src_metadata: &fs::Metadata,
 	dst_path: &Path,
 	rel_path: &Path,
 	context: &mut BackupContext,
 	config: &CopyConfig,
 	current_backup_set: &Path,
 ) -> io::Result<bool> {
-	let counters = context.stats.counters();
-	let src_metadata = match counters.time(Op::SrcMeta, || src_path.metadata()) {
-		Ok(m) => m,
-		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
-			// File vanished before we could copy it
-			context.stats.add_vanished_file(src_path.to_path_buf());
-			return Ok(false); // Indicate file was skipped (not hardlinked)
-		}
-		Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
-			// File is inaccessible - propagate error to be handled by caller
-			return Err(io::Error::new(
-				io::ErrorKind::PermissionDenied,
-				format!("Permission denied reading metadata: {}", src_path.display()),
-			));
-		}
-		Err(e) => return Err(e),
-	};
 	let file_size = src_metadata.len();
+
+	let (mut existing_file, mut unchanged) = get_matching_existing_file(
+		rel_path,
+		src_metadata,
+		&context.existing_sets,
+		context.stats.counters(),
+	);
 
 	// Just-in-time space check. Unchanged files are hardlinked without
 	// writing any data, so don't delete sets to make room for them.
-	// Done before the lookup below as it may remove sets from the index.
-	if config.options.auto_delete
-		&& !get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets, counters).1
-	{
+	// Deleting sets removes them from the index, so look again after.
+	if config.options.auto_delete && !unchanged {
 		ensure_space(
 			file_size,
 			Path::new(config.backup_root),
 			current_backup_set,
 			context,
 		)?;
+		(existing_file, unchanged) = get_matching_existing_file(
+			rel_path,
+			src_metadata,
+			&context.existing_sets,
+			context.stats.counters(),
+		);
 	}
-
-	let (existing_file, unchanged) = get_matching_existing_file(
-		rel_path,
-		&src_metadata,
-		&context.existing_sets,
-		context.stats.counters(),
-	);
-	let existing_path = existing_file.as_ref().map(ExistingSetFile::full_path);
+	let existing_path = existing_file
+		.as_ref()
+		.map(|(prev, _)| ExistingSetFile::full_path(prev));
 
 	let (outcome, src_hash, written) = stream_with_unified_pipeline(StreamPipelineArgs {
 		src_path,
+		src_metadata,
 		dst_path,
 		existing_file: existing_file
 			.as_ref()
 			.zip(existing_path.as_deref())
-			.map(|(prev, path)| (path, prev.md5)),
+			.map(|((prev, metadata), path)| (path, prev.md5, metadata)),
 		full_hash: config.options.full_hash,
 		stats: &context.stats,
 	})?;
+	// The new copy's metadata, if it's known without looking it up: a link to
+	// the existing copy at the same path shares its inode
+	let mut linked_metadata = existing_file.as_ref().map(|(_, metadata)| metadata);
+	let existing_file = existing_file.as_ref().map(|(prev, _)| prev);
 
 	// If not hardlinked to the same path, look for the same content anywhere
 	// in any existing set (moved/renamed files, or content seen before).
@@ -258,6 +258,7 @@ pub fn copy_file_with_streaming(
 			outcome = link_or_copy(&found_full_path, dst_path, &context.stats)?;
 			if outcome == LinkOutcome::Hardlinked {
 				moved_from = Some(found);
+				linked_metadata = None;
 			}
 		}
 	}
@@ -271,7 +272,7 @@ pub fn copy_file_with_streaming(
 		} else {
 			FileCase::Moved
 		}
-	} else if let Some(prev) = existing_file.as_ref().filter(|prev| prev.md5 == src_hash) {
+	} else if let Some(prev) = existing_file.filter(|prev| prev.md5 == src_hash) {
 		if prev.md5 == newest_hash_at(&context.existing_sets, rel_path).unwrap_or(prev.md5) {
 			if unchanged {
 				FileCase::Unchanged
@@ -293,14 +294,14 @@ pub fn copy_file_with_streaming(
 
 	if hardlinked {
 		// The inode is shared with existing sets, so this updates them too
-		sync_hardlink_metadata(src_path, dst_path, &context.stats)?;
+		sync_hardlink_metadata(src_metadata, dst_path, linked_metadata, &context.stats)?;
 		if moved_from.is_some() {
 			context.stats.add_file_hardlinked_moved(file_size);
 		} else {
 			context.stats.add_file_hardlinked(file_size);
 		}
 	} else {
-		copy_file_metadata(src_path, dst_path, &context.stats)?;
+		copy_file_metadata(src_metadata, dst_path, &context.stats)?;
 		context.stats.add_file_copied(file_size);
 	}
 
@@ -320,14 +321,14 @@ pub fn copy_file_with_streaming(
 			dst_path.display(),
 			format_md5_hash(src_hash)
 		);
-	} else if hardlinked && let Some(prev) = &existing_file {
+	} else if hardlinked && let Some(prev) = existing_file {
 		eprintln!(
 			"  Hardlinked: {} (from {}, MD5: {})",
 			dst_path.display(),
 			prev.set_name(),
 			format_md5_hash(src_hash)
 		);
-	} else if let Some(prev) = &existing_file {
+	} else if let Some(prev) = existing_file {
 		eprintln!(
 			"  Copied: {} (MD5 changed: {} -> {}, compared with {})",
 			dst_path.display(),
@@ -354,16 +355,18 @@ fn newest_hash_at(existing_sets: &ExistingSets, rel_path: &Path) -> Option<[u8; 
 	existing_sets.find_by_path(rel_path).next().map(|f| f.md5)
 }
 
-// An existing copy of the file at the same relative path, from any set.
-// Prefers a version whose size and mtime match the source so the MD5 can be
-// skipped (returned with `true`); otherwise any version, to compare against
-// after hashing.
+// An existing copy of the file at the same relative path, from any set,
+// with its metadata. Looks at the newest version first, so an unchanged file
+// costs one lookup on the backup disk; older versions are only looked at if
+// that misses. Prefers a version whose size and mtime match the source so the
+// MD5 can be skipped (returned with `true`); otherwise the newest version, to
+// compare against after hashing.
 fn get_matching_existing_file<'a>(
 	rel_path: &Path,
 	src_metadata: &fs::Metadata,
 	existing_sets: &'a ExistingSets,
 	counters: &Counters,
-) -> (Option<ExistingSetFile<'a>>, bool) {
+) -> (Option<(ExistingSetFile<'a>, fs::Metadata)>, bool) {
 	let mut fallback = None;
 	for prev in existing_sets.find_by_path(rel_path) {
 		let Ok(prev_metadata) = counters.time(Op::DstMeta, || prev.full_path().metadata()) else {
@@ -375,9 +378,9 @@ fn get_matching_existing_file<'a>(
 		if prev_metadata.len() == src_metadata.len()
 			&& files_match_by_mtime(src_metadata, &prev_metadata)
 		{
-			return (Some(prev), true);
+			return (Some((prev, prev_metadata)), true);
 		}
-		fallback.get_or_insert(prev);
+		fallback.get_or_insert((prev, prev_metadata));
 	}
 	(fallback, false)
 }
@@ -408,19 +411,14 @@ fn files_match_by_mtime(
 	}
 }
 
-// Helper function to copy file metadata (timestamps, permissions)
-// Note: Takes BackupStats to track vanished files
-fn copy_file_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> io::Result<()> {
+// Give a new copy the source's permissions and timestamps, as they were
+// when the source was looked up before copying
+fn copy_file_metadata(
+	src_metadata: &fs::Metadata,
+	dst_path: &Path,
+	stats: &BackupStats,
+) -> io::Result<()> {
 	let counters = stats.counters();
-	let src_metadata = match counters.time(Op::SrcMeta, || fs::metadata(src_path)) {
-		Ok(m) => m,
-		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
-			// File vanished after copy - file was modified during backup
-			stats.add_vanished_file(src_path.to_path_buf());
-			return Ok(());
-		}
-		Err(e) => return Err(e),
-	};
 
 	// Copy file permissions
 	#[cfg(unix)]
@@ -441,17 +439,23 @@ fn copy_file_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> 
 // Bring a hardlinked file's metadata (permissions, timestamps) in line with
 // the source, changing only what differs. The inode is shared with every
 // set linked to it, so this deliberately updates those too.
-fn sync_hardlink_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> io::Result<()> {
+// `dst_metadata` is the linked inode's metadata if already known; it's only
+// looked up if not.
+fn sync_hardlink_metadata(
+	src_metadata: &fs::Metadata,
+	dst_path: &Path,
+	dst_metadata: Option<&fs::Metadata>,
+	stats: &BackupStats,
+) -> io::Result<()> {
 	let counters = stats.counters();
-	let src_metadata = match counters.time(Op::SrcMeta, || fs::metadata(src_path)) {
-		Ok(m) => m,
-		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
-			stats.add_vanished_file(src_path.to_path_buf());
-			return Ok(());
+	let looked_up;
+	let dst_metadata = match dst_metadata {
+		Some(metadata) => metadata,
+		None => {
+			looked_up = counters.time(Op::DstMeta, || fs::metadata(dst_path))?;
+			&looked_up
 		}
-		Err(e) => return Err(e),
 	};
-	let dst_metadata = counters.time(Op::DstMeta, || fs::metadata(dst_path))?;
 
 	#[cfg(unix)]
 	if src_metadata.permissions() != dst_metadata.permissions() {
@@ -460,7 +464,7 @@ fn sync_hardlink_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats)
 		})?;
 	}
 
-	if !files_match_by_mtime(&src_metadata, &dst_metadata) {
+	if !files_match_by_mtime(src_metadata, dst_metadata) {
 		let times = fs::FileTimes::new()
 			.set_accessed(src_metadata.accessed()?)
 			.set_modified(src_metadata.modified()?);
@@ -538,40 +542,14 @@ enum MetadataChange {
 	Mtime,
 }
 
-fn compare_metadata(
-	src_path: &Path,
-	prev_path: &Path,
-	stats: &BackupStats,
-) -> io::Result<MetadataChange> {
-	let counters = stats.counters();
-	let src_metadata = match counters.time(Op::SrcMeta, || src_path.metadata()) {
-		Ok(m) => m,
-		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
-			// File vanished during hardlink check - track and return error
-			stats.add_vanished_file(src_path.to_path_buf());
-			return Err(io::Error::new(
-				io::ErrorKind::NotFound,
-				"Source file vanished",
-			));
-		}
-		Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
-			// File is inaccessible - propagate error to be handled by caller
-			return Err(io::Error::new(
-				io::ErrorKind::PermissionDenied,
-				format!("Permission denied reading metadata: {}", src_path.display()),
-			));
-		}
-		Err(e) => return Err(e),
-	};
-	let prev_metadata = counters.time(Op::DstMeta, || prev_path.metadata())?;
-
-	Ok(if src_metadata.len() != prev_metadata.len() {
+fn compare_metadata(src_metadata: &fs::Metadata, prev_metadata: &fs::Metadata) -> MetadataChange {
+	if src_metadata.len() != prev_metadata.len() {
 		MetadataChange::Size
-	} else if !files_match_by_mtime(&src_metadata, &prev_metadata) {
+	} else if !files_match_by_mtime(src_metadata, prev_metadata) {
 		MetadataChange::Mtime
 	} else {
 		MetadataChange::None
-	})
+	}
 }
 
 // Unified streaming pipeline that reads the file once, computes MD5, and potentially copies
@@ -581,24 +559,23 @@ fn stream_with_unified_pipeline(
 ) -> io::Result<(LinkOutcome, [u8; 16], Written)> {
 	let StreamPipelineArgs {
 		src_path,
+		src_metadata,
 		dst_path,
 		existing_file,
 		full_hash,
 		stats,
 	} = args;
-	let prev_path = existing_file.map(|(path, _)| path);
+	let prev_path = existing_file.map(|(path, _, _)| path);
 
-	let change = match existing_file {
-		Some((prev_p, _)) => Some(compare_metadata(src_path, prev_p, stats)?),
-		None => None,
-	};
+	let change =
+		existing_file.map(|(_, _, prev_metadata)| compare_metadata(src_metadata, prev_metadata));
 
 	// See: https://github.com/timabell/disk-hog-backup/issues/58
 	// Optimization: if size and mtime match, trust that the file is unchanged,
 	// skip the MD5 and hardlink immediately. --full-hash turns this off.
 	if !full_hash
 		&& change == Some(MetadataChange::None)
-		&& let Some((prev_p, prev_md5)) = existing_file
+		&& let Some((prev_p, prev_md5, _)) = existing_file
 	{
 		return Ok((
 			link_or_copy(prev_p, dst_path, stats)?,
@@ -612,7 +589,7 @@ fn stream_with_unified_pipeline(
 
 	// Only set expected_md5 if size didn't change
 	let expected_md5 = if !size_changed {
-		existing_file.map(|(_, md5)| md5)
+		existing_file.map(|(_, md5, _)| md5)
 	} else {
 		None
 	};
@@ -710,9 +687,12 @@ fn stream_with_unified_pipeline(
 	// If files match, create a hardlink instead of keeping the written copy
 	if files_match && let Some(prev) = prev_path {
 		let counters = stats.counters();
-		// Remove the destination file that was created
-		if counters.time(Op::DstMeta, || dst_path.exists()) {
-			counters.time(Op::DstMeta, || fs::remove_file(dst_path))?;
+		// Remove the destination file that was created, if the writer
+		// didn't already on cancelling
+		match counters.time(Op::DstMeta, || fs::remove_file(dst_path)) {
+			Ok(()) => {}
+			Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+			Err(e) => return Err(e),
 		}
 		written.wasted(counters);
 		// Create a hardlink instead
@@ -983,9 +963,7 @@ fn writer_thread(
 	if cancelled {
 		// Clean up cancelled file
 		counters.time(Op::DstMeta, || drop(file));
-		if counters.time(Op::DstMeta, || dst_path.exists()) {
-			counters.time(Op::DstMeta, || fs::remove_file(dst_path))?;
-		}
+		counters.time(Op::DstMeta, || fs::remove_file(dst_path))?;
 		return Ok(written);
 	}
 
