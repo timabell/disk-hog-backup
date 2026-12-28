@@ -71,6 +71,7 @@ disk-hog-backup --source <SOURCE> --destination <DESTINATION>
 - `--auto-delete`: Enable automatic deletion of old backups when disk space is low
 - `--no-size-check`: Don't add up the size of the source before starting. The size check walks the whole source first so progress can show a percentage and ETA; skip it for large sources or unattended backups where that isn't needed.
 - `--full-hash`: Always hash source files to decide whether they changed. By default a file whose size and modification time match its copy in an existing backup set is assumed unchanged and hardlinked without being read. Use this if you don't trust modification times (e.g. tools that change content but restore the old mtime); it is slower as every file is read in full.
+- `--memory-limit <SIZE>` (default `64MiB`): Files up to this size are read into memory and hashed before anything is written, so a file whose content is already backed up (moved, renamed, touched, or a duplicate) is linked without being written. Larger files are written while they're hashed, and replaced by a link afterwards if their content turns out to be backed up already.
 
 # Examples
 

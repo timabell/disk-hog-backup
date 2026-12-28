@@ -4,7 +4,7 @@
 
 ## Status
 
-Proposed
+Superseded by [ADR-006](0006-copy-pipeline-design.md): files are copied on one thread, and small files are hashed in memory before anything is written.
 
 ## Context
 

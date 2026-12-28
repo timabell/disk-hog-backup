@@ -22,7 +22,7 @@ Disk Hog Backup is a CLI backup tool written in Rust that creates backups as nor
 - `src/backup.rs` - High-level backup orchestration
 - `src/dhcopy/` - Core copying logic
   - `copy_folder.rs` - Recursive folder traversal and auto-delete logic
-  - `streaming_copy.rs` - Multi-threaded file copy pipeline
+  - `copy_file.rs` - Backing up one file: link, write from memory, or stream
   - `ignore_patterns.rs` - `.dhbignore` file parsing
 - `src/backup_sets/` - Backup set management
   - `backup_set.rs` - Finding and managing backup sets
@@ -31,21 +31,23 @@ Disk Hog Backup is a CLI backup tool written in Rust that creates backups as nor
   - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)
   - `backup_stats.rs` - Statistics collection and reporting
   - `set_namer.rs` - Timestamp-based naming (dhb-set-YYYYMMDD-HHMMSS)
+- `src/report/` - The design report (ADR-006): what a run measures
+  - `counters.rs` - Time, calls and bytes per operation, and counts per file case
+  - `design_report.rs` - Formats the report and its verdict
+  - `environment.rs` - OS, CPU, memory and each disk's storage stack
 - `src/disk_space.rs` - Disk space queries using sysinfo crate
 
 ### Threading Model
 
-File operations use a 4-thread pipeline per file (see `doc/threading.md`):
-1. **Main thread** - Orchestrates pipeline, compares MD5 hashes, decides on hardlinks
-2. **Reader thread** - Reads 256KB chunks from source
-3. **Hasher thread** - Computes MD5 incrementally
-4. **Writer thread** - Writes chunks to destination
+Files are copied on one thread (ADR-006, see `doc/threading.md`). For each file:
 
-Data flows through crossbeam bounded channels. If MD5 matches a file in any existing backup set, the writer is cancelled and a hardlink is created instead. Every existing set must have its `<set>.md5` list alongside it or the backup fails before starting.
+1. If size and mtime match the newest earlier copy at the same path, hardlink it without reading (unless `--full-hash`).
+2. Files up to `--memory-limit` (64 MiB) are read into memory and hashed, then linked if the content exists in any existing set or earlier in this run, otherwise written from memory.
+3. Larger files are read, hashed and written in one pass, then replaced by a link if the content turned out to exist (a wasted write, counted in the report).
 
-### Key Optimization
+Every existing set must have its `<set>.md5` list alongside it or the backup fails before starting.
 
-Before full file comparison, the code checks mtime+size. If both match a copy in an existing set, it skips MD5 computation entirely and creates a hardlink immediately.
+Every disk call, read, write and hash is timed into `src/report/counters.rs`; wrap new disk calls in `counters.time(Op::..., || ...)` so the design report's time categories still add up to the run time.
 
 ## Testing Approach
 
