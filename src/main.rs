@@ -40,6 +40,15 @@ struct Args {
 	/// real speed. 0 leaves it to the OS and the sync at the end. Linux only
 	#[arg(long, default_value = "256MiB", value_parser = parse_size)]
 	flush_interval: u64,
+
+	/// Print plain log lines instead of the live dashboard. The dashboard is
+	/// only shown when stdout and stderr are both terminals anyway
+	#[arg(long)]
+	no_dashboard: bool,
+
+	/// Seconds the dashboard's "now" figures are averaged over
+	#[arg(long, default_value_t = 5.0)]
+	dashboard_window: f64,
 }
 
 fn parse_size(value: &str) -> Result<u64, String> {
@@ -60,6 +69,8 @@ fn main() {
 		full_hash: args.full_hash,
 		memory_limit: args.memory_limit,
 		flush_interval: args.flush_interval,
+		dashboard: !args.no_dashboard,
+		dashboard_window: std::time::Duration::from_secs_f64(args.dashboard_window.max(0.2)),
 	};
 
 	match backup(&args.source, &args.destination, &options) {

@@ -35,6 +35,9 @@ Disk Hog Backup is a CLI backup tool written in Rust that creates backups as nor
   - `counters.rs` - Time, calls and bytes per operation, and counts per file case
   - `design_report.rs` - Formats the report and its verdict
   - `environment.rs` - OS, CPU, memory and each disk's storage stack
+- `src/output/` - The log and live display (ADR-007): the copy sends one record per file to an output thread
+  - `plain.rs` - Plain log lines and a progress line
+  - `dashboard.rs` - The ratatui inline dashboard, drawn from a `View` so it can be tested with made-up numbers
 - `src/disk_space.rs` - Disk space queries using sysinfo crate
 
 ### Threading Model

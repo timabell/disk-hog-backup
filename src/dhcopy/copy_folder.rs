@@ -208,7 +208,13 @@ pub fn backup_folder(
 
 	// From here the log goes through the output thread, until the copying is
 	// done (or fails: dropping it shows everything logged first)
-	let output = Output::start(&context.stats);
+	let output = Output::start(
+		&context.stats,
+		copy_config
+			.options
+			.shows_dashboard()
+			.then_some(copy_config.options.dashboard_window),
+	);
 	context.log = output.log();
 
 	// Process the files and directories using our custom ignore implementation
