@@ -1,6 +1,7 @@
 //! Making room on the backup disk by auto-deleting old sets, just before
 //! writing (ADR-004)
 
+use crate::error::BackupError;
 use std::io;
 use std::path::Path;
 
@@ -80,15 +81,12 @@ pub fn ensure_space(
 				));
 				return Ok(());
 			}
-			return Err(io::Error::new(
-				io::ErrorKind::StorageFull,
-				format!(
-					"Backup disk is full: need {}, have {}, and auto-delete has no backup sets left to delete (the most recent set {} is always kept)",
-					bytesize::ByteSize(bytes),
-					bytesize::ByteSize(available),
-					kept
-				),
-			));
+			return Err(BackupError::NothingLeftToDelete {
+				needed: bytes,
+				available,
+				kept,
+			}
+			.into());
 		};
 
 		context

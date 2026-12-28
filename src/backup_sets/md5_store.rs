@@ -1,3 +1,4 @@
+use crate::error::BackupError;
 use md5::Context as Md5Context;
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
@@ -65,18 +66,10 @@ impl Md5Store {
 
 		// Fail loudly: without the MD5 list nothing can be hardlinked, and silently
 		// copying everything instead can fill the disk.
-		let file = File::open(&md5_file_path).map_err(|e| {
-			io::Error::new(
-				e.kind(),
-				format!(
-					"Backup set {} has no readable MD5 list at {}: {}. \
-					 It is needed for hardlinking. Restore or regenerate it, \
-					 or move the set out of the backup folder.",
-					backup_path.display(),
-					md5_file_path.display(),
-					e
-				),
-			)
+		let file = File::open(&md5_file_path).map_err(|cause| BackupError::NoMd5List {
+			set: backup_path.to_path_buf(),
+			list: md5_file_path.clone(),
+			cause,
 		})?;
 		let reader = BufReader::new(file);
 
