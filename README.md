@@ -15,7 +15,7 @@
 	- Just-in-time deletion of old backups when disk space runs low
 	- Weighted-random selection that thins out backups taken close together, keeping the rest spread out over time
 	- Keeps as many backup versions as possible in available space
-- A live dashboard while it runs, and a design report afterwards of where the time went
+- A plain log for scripts, or a live dashboard in the terminal (`disk-hog-backup-tui`), and a design report afterwards of where the time went
 
 # ⚠️ This is Beta software ⚠️
 
@@ -29,7 +29,7 @@ It is recommended to follow at a minimum the [3-2-1 backup rule](https://en.wiki
 
 # Installation
 
-Download the Linux binary from the [releases page](https://github.com/timabell/disk-hog-backup/releases), or use the Nix flake:
+Download the Linux binaries from the [releases page](https://github.com/timabell/disk-hog-backup/releases), or use the Nix flake:
 
 ```sh
 nix run github:timabell/disk-hog-backup/nix -- --help
@@ -42,6 +42,8 @@ See [Getting started](doc/user/getting-started.md#install) for more ways to inst
 ```sh
 disk-hog-backup --source ~/Documents --destination /media/$USER/backup-disk/backups
 ```
+
+Or run `disk-hog-backup-tui` with the same options to watch it on a live dashboard in the terminal.
 
 Run it again whenever you want another backup: each run makes a new complete, browsable backup set in the destination, and only takes space for what changed. Add `--auto-delete` to delete old backups automatically when the disk fills up. Run `disk-hog-backup --help`, or see the [options reference](doc/user/options.md), for every option.
 

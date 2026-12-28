@@ -1,8 +1,11 @@
 # Options reference
 
 ```
-disk-hog-backup --source <SOURCE> --destination <DESTINATION> [OPTIONS]
+disk-hog-backup     --source <SOURCE> --destination <DESTINATION> [OPTIONS]
+disk-hog-backup-tui --source <SOURCE> --destination <DESTINATION> [OPTIONS]
 ```
+
+Both commands take every option here, except the dashboard's, which only `disk-hog-backup-tui` has.
 
 Sizes can be given as plain bytes or with a unit, such as `64MiB`, `1GiB` or `500MB`.
 
@@ -33,12 +36,13 @@ Sizes can be given as plain bytes or with a unit, such as `64MiB`, `1GiB` or `50
 | `--flush-interval <SIZE>` | `256MiB` | While copying a file, tell the OS to start writing it out to the backup disk every this many bytes, rather than holding it all in memory until the end. That keeps the rates and ETA true to the disk's speed, and stops a large backup filling memory with unwritten data. `0` turns it off, leaving it all to the OS and the sync at the end. Linux only. |
 | `--no-size-check` | off | Don't add up the size of the source before starting. That walk is only for the progress percentage and ETA, so skip it on large sources, or for unattended backups. |
 
-## Display
+## Dashboard (`disk-hog-backup-tui` only)
 
 | Option | Default | |
 |---|---|---|
-| `--no-dashboard` | off | Print one plain line per file instead of the [live dashboard](output.md#the-live-dashboard). The dashboard is only shown when stdout and stderr are both terminals in any case. |
-| `--dashboard-window <SECONDS>` | `5` | How many seconds the dashboard's "now" figures cover. Shorter reacts faster; longer is steadier. |
+| `--dashboard-window <SECONDS>` | `5` | How many seconds the [dashboard](output.md#the-live-dashboard)'s "now" figures cover. Shorter reacts faster; longer is steadier. |
+
+For plain lines instead of the dashboard, run `disk-hog-backup`. `disk-hog-backup-tui` prints them too when stdout and stderr aren't both terminals.
 
 ## Other
 
@@ -49,4 +53,8 @@ Sizes can be given as plain bytes or with a unit, such as `64MiB`, `1GiB` or `50
 
 ## Exit status
 
-`0` when the backup completed; `1` when it failed, after printing `Backup failed: …` with the reason.
+| Status | |
+|---|---|
+| `0` | The backup completed. |
+| `1` | It failed, after printing `Backup failed: …` with the reason. |
+| `130` | It was stopped with Ctrl-C. The unfinished set is left as a `wip_` folder. |
