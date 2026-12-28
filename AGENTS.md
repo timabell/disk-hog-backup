@@ -38,13 +38,13 @@ Disk Hog Backup is a CLI backup tool written in Rust that creates backups as nor
   - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)
   - `set_namer.rs` - Timestamp-based naming (dhb-set-YYYYMMDD-HHMMSS)
 - `src/report/` - What a run measures and reports (ADR-006)
-  - `backup_stats.rs` - `BackupStats`, shared by the copy and output threads, and the summary saved with each set
+  - `backup_stats/` - `BackupStats`, shared by the copy and output threads; `summary.rs` formats the summary saved with each set
   - `counters.rs` - Time, calls and bytes per operation, and counts per file case
   - `design_report.rs` - Formats the design report and its verdict
   - `environment.rs` - OS, CPU, memory and each disk's storage stack
 - `src/output/` - The log and live display (ADR-007): the copy sends one record per file to an output thread
   - `plain.rs` - Plain log lines and a progress line
-  - `dashboard.rs` - The ratatui inline dashboard, drawn from a `View` so it can be tested with made-up numbers
+  - `dashboard/` - The ratatui inline dashboard: `mod.rs` samples the counters into a `View`, `render.rs` draws it (a pure function, tested with made-up numbers)
   - `meminfo.rs` - Data not yet written to disk (Linux)
 - `src/disk_space.rs` - Disk space queries using sysinfo crate
 
