@@ -4,7 +4,7 @@
 //! partial or from a different source. Matching MD5 means identical content,
 //! so it doesn't matter which set a copy comes from.
 
-use super::backup_set::backup_sets;
+use super::backup_set::list_backup_sets;
 use super::md5_store::Md5Store;
 use std::collections::HashMap;
 use std::io;
@@ -54,13 +54,12 @@ impl ExistingSets {
 	/// Load the MD5 lists of all complete backup sets in `backup_root`.
 	/// Fails if any set's MD5 list is missing or invalid.
 	pub fn load(backup_root: &Path) -> io::Result<Self> {
-		let mut sets: Vec<PathBuf> = backup_sets(&backup_root.to_string_lossy())?
+		// Newest first
+		let sets: Vec<PathBuf> = list_backup_sets(backup_root)?
 			.into_iter()
-			.map(|entry| entry.path())
+			.rev()
+			.map(|set| set.path)
 			.collect();
-		// Names are dhb-set-YYYYMMDD-HHMMSS so reverse name order is newest first
-		sets.sort();
-		sets.reverse();
 
 		let mut index = ExistingSets {
 			sets: Vec::new(),

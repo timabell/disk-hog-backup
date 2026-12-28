@@ -2,8 +2,7 @@
 
 mod common;
 
-use common::{create_test_file, create_tmp_folder, disk_hog_backup_cmd};
-use disk_hog_backup::backup_sets::backup_set::backup_sets as get_backup_sets;
+use common::{create_test_file, create_tmp_folder, disk_hog_backup_cmd, get_backup_sets};
 use std::io;
 
 #[test]

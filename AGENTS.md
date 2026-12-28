@@ -32,7 +32,7 @@ Disk Hog Backup is a CLI backup tool written in Rust that creates backups as nor
   - `size_check.rs` - Adding up the source first, for percentage and ETA
   - `ignore_patterns.rs` - `.dhbignore` file parsing
 - `src/backup_sets/` - The sets on the backup disk
-  - `backup_set.rs` - Listing backup sets
+  - `backup_set.rs` - Listing backup sets, dated by name (a `dhb-set-` folder without a valid date is an error)
   - `set_manager.rs` - Weighted-random deletion for auto-delete
   - `md5_store.rs` - MD5 hash file storage and lookup
   - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)

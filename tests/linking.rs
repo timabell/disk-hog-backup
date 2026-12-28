@@ -3,10 +3,9 @@
 mod common;
 
 use common::{
-	create_test_file, create_tmp_folder, disk_hog_backup_cmd, get_inode, run_backup_at, set_mtime,
-	workload_count,
+	create_test_file, create_tmp_folder, disk_hog_backup_cmd, get_backup_sets, get_inode,
+	run_backup_at, set_mtime, workload_count,
 };
-use disk_hog_backup::backup_sets::backup_set::backup_sets as get_backup_sets;
 use std::fs;
 use std::io;
 use std::path::Path;

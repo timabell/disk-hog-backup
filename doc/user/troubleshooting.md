@@ -23,6 +23,16 @@ Every backup set needs its `<set>.md5` beside it: later backups find content to 
   md5sum "$set.md5" > "$set.md5.md5"
   ```
 
+## A set folder's name isn't a date
+
+```
+Backup failed: 'dhb-set-old' is not a valid backup set name (expected dhb-set-YYYYMMDD-HHMMSS), in …. Rename it to its date, or move it out of the backup folder.
+```
+
+Every folder in the backup folder whose name starts with `dhb-set-` must be a set named by its date, because sets are dated by their names: that's how the newest is found to link to, and how `--auto-delete` chooses what to delete. A folder like this is usually a set renamed by hand. Rather than quietly ignoring it, so that it's neither linked to nor ever deleted, the backup stops before it starts.
+
+Rename it back to `dhb-set-YYYYMMDD-HHMMSS` (UTC), renaming its `.md5` and `.md5.md5` files to match and changing the file name inside the `.md5.md5`; or move it, with its `.md5` files, out of the backup folder. To keep a set with a name of your own, keep it somewhere else.
+
 ## The backup disk is full
 
 Without `--auto-delete`, the backup fails with "No space left on device" and leaves a `wip_` folder. Delete old sets, delete the `wip_` folder, and run it again, or use `--auto-delete`.

@@ -2,7 +2,7 @@
 
 ## Backup sets
 
-Each run makes a new **backup set**: a folder called `dhb-set-YYYYMMDD-HHMMSS` (the start time, in UTC) in the destination, holding a complete copy of the source. There's no "full" or "incremental" backup to keep track of: every set is complete, and any set can be copied back on its own.
+Each run makes a new **backup set**: a folder called `dhb-set-YYYYMMDD-HHMMSS` (the start time, in UTC) in the destination, holding a complete copy of the source. Sets are dated by their names, so don't rename them: a `dhb-set-` folder whose name isn't a date [stops the next backup](troubleshooting.md#a-set-folders-name-isnt-a-date). There's no "full" or "incremental" backup to keep track of: every set is complete, and any set can be copied back on its own.
 
 Sets share storage through **hardlinks**. A hardlink is a second name for the same data on disk: if `report.pdf` is the same in today's set as yesterday's, today's set has a hardlink to yesterday's copy rather than a second copy. Deleting either set leaves the other intact; the data is only freed when the last name for it is deleted. So you can delete any set, old or new, without breaking the others.
 
