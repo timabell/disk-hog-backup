@@ -3,6 +3,8 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use crate::report::counters::{Counters, Op};
+
 /// Represents a single ignore pattern
 #[derive(Clone)]
 pub(crate) struct IgnorePattern {
@@ -142,6 +144,22 @@ impl IgnoreManager {
 
 		should_ignore
 	}
+}
+
+/// `inherited` plus the patterns in the folder's own `.dhbignore`, if any
+pub(crate) fn load_ignore_file(
+	folder: &Path,
+	inherited: IgnoreManager,
+	counters: &Counters,
+) -> io::Result<IgnoreManager> {
+	let mut ignore_manager = inherited;
+	let ignore_file = folder.join(".dhbignore");
+	if counters.time(Op::SrcMeta, || ignore_file.exists()) {
+		counters.time(Op::SrcMeta, || {
+			ignore_manager.load_patterns_from_file(&ignore_file)
+		})?;
+	}
+	Ok(ignore_manager)
 }
 
 #[cfg(test)]
