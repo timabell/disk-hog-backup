@@ -1,6 +1,7 @@
 //! Adding up the source before the backup, so progress can show a
 //! percentage and an ETA (skipped with --no-size-check)
 
+use crate::cancel::Cancel;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -18,7 +19,11 @@ pub struct SourceTotals {
 
 /// Calculate the total size and number of files in a directory (respecting
 /// ignore patterns)
-pub fn calculate_total_size(source_path: &Path, counters: &Counters) -> io::Result<SourceTotals> {
+pub fn calculate_total_size(
+	source_path: &Path,
+	counters: &Counters,
+	cancel: &Cancel,
+) -> io::Result<SourceTotals> {
 	let mut totals = SourceTotals::default();
 	let ignore_manager = load_ignore_file(source_path, IgnoreManager::new(), counters)?;
 
@@ -28,6 +33,7 @@ pub fn calculate_total_size(source_path: &Path, counters: &Counters) -> io::Resu
 		&ignore_manager,
 		&mut totals,
 		counters,
+		cancel,
 	)?;
 
 	Ok(totals)
@@ -40,6 +46,7 @@ fn calculate_directory_size_recursive(
 	ignore_manager: &IgnoreManager,
 	totals: &mut SourceTotals,
 	counters: &Counters,
+	cancel: &Cancel,
 ) -> io::Result<()> {
 	// Unreadable folders and entries are skipped here; the backup itself
 	// reports them as inaccessible when it gets to them.
@@ -49,6 +56,7 @@ fn calculate_directory_size_recursive(
 		Err(e) => return Err(e),
 	};
 	while let Some(entry) = counters.time(Op::SrcMeta, || entries.next()) {
+		cancel.check()?;
 		let entry = match entry {
 			Ok(entry) => entry,
 			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => continue,
@@ -82,6 +90,7 @@ fn calculate_directory_size_recursive(
 				&local_ignore_manager,
 				totals,
 				counters,
+				cancel,
 			)?;
 		} else {
 			// Regular file - add its size
@@ -111,7 +120,7 @@ mod tests {
 		fs::create_dir(source.join("subdir"))?;
 		fs::write(source.join("subdir/file3.txt"), "test")?; // 4 bytes
 
-		let total = calculate_total_size(source, &Counters::new())?;
+		let total = calculate_total_size(source, &Counters::new(), &Cancel::new())?;
 		assert_eq!(
 			total,
 			SourceTotals {
@@ -136,7 +145,7 @@ mod tests {
 		// Create .dhbignore to ignore .log files
 		fs::write(source.join(".dhbignore"), "*.log\n")?; // 6 bytes
 
-		let total = calculate_total_size(source, &Counters::new())?.bytes;
+		let total = calculate_total_size(source, &Counters::new(), &Cancel::new())?.bytes;
 		// Total should be: keep.txt (4) + .dhbignore (6) = 10
 		// ignore.log should be excluded
 		assert_eq!(

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::backup_sets::WIP_PREFIX;
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::set_namer;
+use crate::cancel::Cancel;
 use crate::dhcopy::context::BackupContext;
 use crate::dhcopy::copy_folder::{self, CopyConfig};
 use crate::dhcopy::size_check::calculate_total_size;
@@ -99,7 +100,7 @@ pub struct BackupResult {
 }
 
 /// Back up `source` into a new set in `dest`, showing the run with
-/// `frontend`.
+/// `frontend`, until done or `cancel` is cancelled.
 ///
 /// Creates backup sets with a `wip_` prefix during backup, then renames to the
 /// final name upon successful completion. This ensures that incomplete backups
@@ -110,8 +111,9 @@ pub fn backup(
 	dest: &str,
 	options: &BackupOptions,
 	frontend: Box<dyn Frontend>,
+	cancel: Cancel,
 ) -> Result<BackupResult, BackupError> {
-	run(source, dest, options, frontend).map_err(BackupError::from)
+	run(source, dest, options, frontend, cancel).map_err(BackupError::from)
 }
 
 fn run(
@@ -119,6 +121,7 @@ fn run(
 	dest: &str,
 	options: &BackupOptions,
 	frontend: Box<dyn Frontend>,
+	cancel: Cancel,
 ) -> io::Result<BackupResult> {
 	let source_path = Path::new(source);
 	let backup_root = Path::new(dest);
@@ -179,12 +182,15 @@ fn run(
 		&set_name,
 		stats.clone(),
 		log.clone(),
+		cancel,
 	);
 	let copy_config = CopyConfig {
 		options,
 		backup_root: dest,
 	};
 	copy_into_set(source_path, &wip_set_path, &mut context, &copy_config)?;
+	// Last chance: after this the set is completed
+	context.cancel.check()?;
 
 	// Make sure everything is really on the disk before the set is marked
 	// complete, or unplugging the disk soon after could leave a "complete"
@@ -232,7 +238,7 @@ fn copy_into_set(
 	} else {
 		context.log.send(Event::SizeCheckStarted);
 		let size_calc_start = std::time::Instant::now();
-		let totals = calculate_total_size(source_path, context.stats.counters())?;
+		let totals = calculate_total_size(source_path, context.stats.counters(), &context.cancel)?;
 		let elapsed = size_calc_start.elapsed();
 		context.log.send(Event::SizeChecked {
 			bytes: totals.bytes,

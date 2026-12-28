@@ -881,3 +881,55 @@ fn test_no_size_check_skips_size_calculation() -> io::Result<()> {
 	assert!(stats.contains("Size Calc: skipped"), "Stats:\n{}", stats);
 	Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn test_ctrl_c_stops_after_the_current_file_leaving_the_wip_set() -> io::Result<()> {
+	use std::io::{BufRead, BufReader, Read};
+	use std::process::{Command, Stdio};
+
+	let source = create_tmp_folder("ctrl_c_source")?;
+	let backup_root = create_tmp_folder("ctrl_c_backups")?;
+	for i in 0..100 {
+		create_test_file(&source, &format!("file{i:03}.txt"), &format!("content {i}"))?;
+	}
+
+	let mut child = Command::new(assert_cmd::cargo::cargo_bin!("disk-hog-backup"))
+		.args(["--source", &source, "--destination", &backup_root])
+		.env("DHB_TEST_FILE_DELAY_MS", "50")
+		.stderr(Stdio::piped())
+		.spawn()?;
+	let mut stderr = BufReader::new(child.stderr.take().expect("piped"));
+	let mut seen = String::new();
+	let mut line = String::new();
+	while stderr.read_line(&mut line)? > 0 {
+		seen.push_str(&line);
+		if line.contains(" copied ") {
+			break;
+		}
+		line.clear();
+	}
+	let killed = Command::new("kill")
+		.args(["-INT", &child.id().to_string()])
+		.status()?;
+	assert!(killed.success());
+	stderr.read_to_string(&mut seen)?;
+	let status = child.wait()?;
+
+	assert_eq!(status.code(), Some(130), "output:\n{seen}");
+	assert!(seen.contains("Backup cancelled"), "output:\n{seen}");
+	let copied = seen.lines().filter(|l| l.contains(" copied ")).count();
+	assert!(copied < 100, "should stop part way, copied {copied}");
+	let names: Vec<String> = fs::read_dir(&backup_root)?
+		.map(|e| e.map(|e| e.file_name().to_string_lossy().to_string()))
+		.collect::<io::Result<_>>()?;
+	assert!(
+		names.iter().any(|n| n.starts_with("wip_dhb-set-")),
+		"the unfinished set should be left: {names:?}"
+	);
+	assert!(
+		get_backup_sets(&backup_root)?.is_empty(),
+		"no set should be completed: {names:?}"
+	);
+	Ok(())
+}

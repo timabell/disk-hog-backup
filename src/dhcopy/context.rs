@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::md5_store::Md5Store;
+use crate::cancel::Cancel;
 use crate::events::Log;
 use crate::report::backup_stats::BackupStats;
 
@@ -17,6 +18,8 @@ pub struct BackupContext {
 	pub stats: BackupStats,
 	/// Where to log each file and anything else worth a line
 	pub log: Log,
+	/// Checked between files, to stop early
+	pub cancel: Cancel,
 	/// Files already backed up in this run, by content, as paths relative
 	/// to the new set, to link duplicates to
 	pub(super) this_run: HashMap<[u8; 16], PathBuf>,
@@ -31,12 +34,14 @@ impl BackupContext {
 		session_id: &str,
 		stats: BackupStats,
 		log: Log,
+		cancel: Cancel,
 	) -> Self {
 		BackupContext {
 			existing_sets,
 			new_md5_store: Md5Store::new(backup_root, session_id),
 			stats,
 			log,
+			cancel,
 			this_run: HashMap::new(),
 			buffer: Vec::new(),
 		}

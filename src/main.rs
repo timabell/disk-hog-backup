@@ -1,6 +1,8 @@
 use bytesize::ByteSize;
 use clap::Parser;
 use disk_hog_backup::backup::{BackupOptions, BackupResult, backup};
+use disk_hog_backup::cancel::Cancel;
+use disk_hog_backup::error::BackupError;
 use disk_hog_backup::events::Frontend;
 use disk_hog_backup::frontend::dashboard::Dashboard;
 use disk_hog_backup::frontend::plain::PlainFrontend;
@@ -82,8 +84,20 @@ fn main() {
 		None => Box::new(PlainFrontend::new()),
 	};
 
-	match backup(&args.source, &args.destination, &options, frontend) {
+	match backup(
+		&args.source,
+		&args.destination,
+		&options,
+		frontend,
+		stop_on_ctrl_c(),
+	) {
 		Ok(result) => print_result(&result),
+		Err(BackupError::Cancelled) => {
+			eprintln!(
+				"\nBackup cancelled. The unfinished set's wip_ folder is left on the backup disk."
+			);
+			process::exit(EXIT_CANCELLED);
+		}
 		Err(e) => {
 			eprintln!("\nBackup failed: {}", e);
 			process::exit(1);
@@ -91,6 +105,51 @@ fn main() {
 	}
 }
 
+/// The usual exit status for a program stopped with Ctrl-C (128 + SIGINT)
+const EXIT_CANCELLED: i32 = 130;
+
+/// The first Ctrl-C stops the backup after the current file, leaving the
+/// terminal tidy; a second stops it at once
+fn stop_on_ctrl_c() -> Cancel {
+	let cancel = Cancel::new();
+	#[cfg(target_os = "linux")]
+	ctrl_c::install(cancel.clone());
+	cancel
+}
+
+#[cfg(target_os = "linux")]
+mod ctrl_c {
+	use disk_hog_backup::cancel::Cancel;
+	use std::sync::OnceLock;
+
+	static CANCEL: OnceLock<Cancel> = OnceLock::new();
+
+	pub fn install(cancel: Cancel) {
+		if CANCEL.set(cancel).is_err() {
+			return;
+		}
+		let handler: extern "C" fn(libc::c_int) = on_sigint;
+		// SAFETY: the handler only does async-signal-safe things: an atomic
+		// load and store, write(2) and _exit(2)
+		unsafe {
+			libc::signal(libc::SIGINT, handler as libc::sighandler_t);
+		}
+	}
+
+	extern "C" fn on_sigint(_: libc::c_int) {
+		let Some(cancel) = CANCEL.get() else { return };
+		if cancel.is_cancelled() {
+			// Show the cursor, in case the dashboard hid it
+			let show_cursor = b"\x1b[?25h\n";
+			// SAFETY: write(2) and _exit(2) are async-signal-safe
+			unsafe {
+				libc::write(2, show_cursor.as_ptr().cast(), show_cursor.len());
+				libc::_exit(super::EXIT_CANCELLED);
+			}
+		}
+		cancel.cancel();
+	}
+}
 /// The summary, and warnings about what wasn't backed up
 fn print_result(result: &BackupResult) {
 	eprintln!();
