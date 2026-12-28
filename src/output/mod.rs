@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::backup_sets::backup_stats::BackupStats;
+use crate::report::backup_stats::BackupStats;
 use crate::report::counters::FileCase;
 
 /// Records the buffer holds before the copy waits for the terminal

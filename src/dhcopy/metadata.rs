@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::backup_sets::backup_stats::BackupStats;
+use crate::report::backup_stats::BackupStats;
 use crate::report::counters::Op;
 
 /// Whether linking to a copy with `copy` metadata would leave this file's
