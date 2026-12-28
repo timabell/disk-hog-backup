@@ -1,57 +1,56 @@
-//! The live dashboard (ADR-007): a fixed-height area at the bottom of the
-//! terminal, redrawn in place, with the log printed above it into the
-//! normal scrollback.
-//!
-//! Drawing is a function of a [`View`], built from samples of the design
-//! report's counters, so it can be tested with made-up numbers.
+//! Drawing the dashboard from a [`View`]: a pure function of the numbers,
+//! so it can be tested with made-up ones
 
-use std::collections::VecDeque;
-use std::io::Stderr;
 use std::time::Duration;
 
 use bytesize::ByteSize;
-use ratatui::backend::{Backend, CrosstermBackend};
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
-use ratatui::{Frame, Terminal, TerminalOptions, Viewport};
+use ratatui::widgets::Paragraph;
 
-use super::plain::format_record;
-use super::{Display, FileRecord, LogRecord};
-use crate::report::backup_stats::{BackupStats, CurrentFile, Skipped};
+use crate::output::plain::format_record;
+use crate::output::{FileRecord, LogRecord};
+use crate::report::backup_stats::{CurrentFile, Skipped};
 use crate::report::counters::{FileCase, Op, OpTotals, Snapshot};
 use crate::report::design_report::{format_per_call, time_categories, verdict};
 
 /// Files shown in the Recent files panel, the current one included
-const RECENT_FILES: usize = 6;
+pub(super) const RECENT_FILES: usize = 6;
 
 const PROGRESS_HEIGHT: u16 = 2;
+
 /// Lines in the Outcomes and Backup disk panels
 const OUTCOMES_HEIGHT: u16 = 7;
+
 /// Time categories shown, the largest first
 const TIME_ROWS: usize = 4;
+
 /// Lines in the Time, Calls and Rates panels
 const TIME_HEIGHT: u16 = TIME_ROWS as u16;
+
 /// The verdict and the settings
 const SUMMARY_HEIGHT: u16 = 2;
+
 const RECENT_HEIGHT: u16 = 1 + RECENT_FILES as u16;
 
 /// Progress and Recent files only
 const SMALL_HEIGHT: u16 = PROGRESS_HEIGHT + RECENT_HEIGHT;
 /// Every panel
-const HEIGHT: u16 =
+pub(super) const HEIGHT: u16 =
 	PROGRESS_HEIGHT + 1 + OUTCOMES_HEIGHT + 1 + TIME_HEIGHT + SUMMARY_HEIGHT + RECENT_HEIGHT;
 
 /// The operations whose rates are shown
-const RATE_OPS: [Op; 3] = [Op::Read, Op::Hash, Op::Write];
+pub(super) const RATE_OPS: [Op; 3] = [Op::Read, Op::Hash, Op::Write];
+
 /// Time an operation must have taken in the window for its rate to count
 /// towards the highest seen; a rate over a few microseconds is noise
 const MIN_RATE_TIME: Duration = Duration::from_millis(20);
 
 /// An operation's rate while doing it, if it took long enough to mean
 /// something
-fn steady_rate(totals: OpTotals) -> Option<f64> {
+pub(super) fn steady_rate(totals: OpTotals) -> Option<f64> {
 	totals.rate().filter(|_| totals.time() >= MIN_RATE_TIME)
 }
 
@@ -81,134 +80,6 @@ pub struct View {
 	/// Oldest first
 	pub recent: Vec<FileRecord>,
 	pub current: Option<CurrentFile>,
-}
-
-pub struct Dashboard<B: Backend> {
-	terminal: Terminal<B>,
-	stats: BackupStats,
-	/// Samples over the last `window`, oldest first
-	samples: VecDeque<Snapshot>,
-	window: Duration,
-	recent: VecDeque<FileRecord>,
-	max_rates: [Option<f64>; 3],
-	width: u16,
-}
-
-impl Dashboard<CrosstermBackend<Stderr>> {
-	/// A dashboard on stderr, or None if the terminal can't be set up
-	pub fn on_stderr(stats: BackupStats, window: Duration) -> Option<Self> {
-		let backend = CrosstermBackend::new(std::io::stderr());
-		Self::new(backend, stats, window)
-	}
-}
-
-impl<B: Backend> Dashboard<B> {
-	pub fn new(backend: B, stats: BackupStats, window: Duration) -> Option<Self> {
-		let terminal = Terminal::with_options(
-			backend,
-			TerminalOptions {
-				viewport: Viewport::Inline(HEIGHT),
-			},
-		)
-		.ok()?;
-		let width = terminal.size().ok()?.width;
-		Some(Dashboard {
-			terminal,
-			stats,
-			samples: VecDeque::new(),
-			window,
-			recent: VecDeque::new(),
-			max_rates: [None; 3],
-			width,
-		})
-	}
-
-	fn view(&mut self) -> View {
-		let snapshot = self.stats.counters().snapshot();
-		self.samples.push_back(snapshot.clone());
-		while self
-			.samples
-			.front()
-			.is_some_and(|s| snapshot.elapsed.saturating_sub(s.elapsed) > self.window)
-		{
-			self.samples.pop_front();
-		}
-		let oldest = self.samples.front().cloned().unwrap_or_default();
-		let now = snapshot.since(&oldest);
-		for (max, op) in self.max_rates.iter_mut().zip(RATE_OPS) {
-			if let Some(rate) = steady_rate(now.op(op)) {
-				*max = Some(max.map_or(rate, |max| max.max(rate)));
-			}
-		}
-		let (total_bytes, total_files) = self.stats.totals();
-		let (sets, deleted) = self.stats.sets();
-		View {
-			set_name: self.stats.session_id().to_string(),
-			destination: self.stats.output_dir().display().to_string(),
-			now,
-			run: snapshot,
-			total_bytes,
-			total_files,
-			skipped: self.stats.skipped(),
-			free: self.stats.live_available(),
-			unwritten: super::meminfo::unwritten_bytes(),
-			sets,
-			deleted,
-			max_rates: self.max_rates,
-			settings: self.stats.settings(),
-			recent: self.recent.iter().cloned().collect(),
-			current: self.stats.current_file(),
-		}
-	}
-}
-
-impl<B: Backend + Send> Display for Dashboard<B> {
-	fn records(&mut self, records: &[LogRecord]) {
-		if let Ok(size) = self.terminal.size() {
-			self.width = size.width.max(1);
-		}
-		let lines: Vec<Line> = records
-			.iter()
-			.map(|record| Line::raw(format_record(record)))
-			.collect();
-		// Long lines wrap rather than being cut off, so the log stays whole
-		let height: usize = lines
-			.iter()
-			.map(|line| line.width().max(1).div_ceil(self.width as usize))
-			.sum();
-		let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
-		let _ = self
-			.terminal
-			.insert_before(height.min(u16::MAX as usize) as u16, |buf| {
-				ratatui::widgets::Widget::render(paragraph, buf.area, buf);
-			});
-
-		for record in records {
-			if let LogRecord::File(file) = record {
-				self.recent.push_back(file.clone());
-				if self.recent.len() > RECENT_FILES {
-					self.recent.pop_front();
-				}
-			}
-		}
-	}
-
-	fn redraw(&mut self) {
-		let view = self.view();
-		let _ = self.terminal.draw(|frame| render(frame, &view));
-	}
-
-	fn finish(&mut self) {
-		self.redraw();
-		// Leave the dashboard on screen and carry on below it
-		let area = self.terminal.get_frame().area();
-		let _ = self
-			.terminal
-			.set_cursor_position((0, area.bottom().saturating_sub(1)));
-		let _ = self.terminal.show_cursor();
-		let _ = self.terminal.backend_mut().flush();
-		eprintln!();
-	}
 }
 
 /// Draw the dashboard: every panel if there's room, otherwise Progress and
@@ -655,6 +526,7 @@ mod tests {
 	use super::*;
 	use crate::output::Outcome;
 	use crate::report::counters::Count;
+	use ratatui::Terminal;
 	use ratatui::backend::TestBackend;
 	use std::path::PathBuf;
 
