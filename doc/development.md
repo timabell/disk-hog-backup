@@ -12,7 +12,7 @@ cargo run -- --source <dir> --destination <dir>  # Run the tool locally
 
 ## Testing Approach
 
-Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. See `tests/end_to_end_tests.rs`.
+Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `tests/*.rs`, with shared helpers in `tests/common/mod.rs`.
 
 For background on this testing philosophy, see: https://0x5.uk/2024/03/27/why-do-automated-tests-matter/
 
