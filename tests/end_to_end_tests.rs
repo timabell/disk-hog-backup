@@ -1864,6 +1864,31 @@ fn test_copies_with_different_mtimes_stay_unchanged() -> io::Result<()> {
 }
 
 #[test]
+fn test_touching_one_of_two_linked_duplicates_settles() -> io::Result<()> {
+	let source = create_tmp_folder("dup_touch_source")?;
+	let backup_root = create_tmp_folder("dup_touch_backups")?;
+	create_test_file(&source, "a.txt", "same content")?;
+	create_test_file(&source, "b.txt", "same content")?;
+	set_mtime(&source, "a.txt", 1_700_000_000)?;
+	set_mtime(&source, "b.txt", 1_700_000_000)?;
+	run_backup_at(&source, &backup_root, "2026-05-01T10:00:00Z").success();
+
+	// One copy changes mtime; the two can no longer share an inode
+	set_mtime(&source, "b.txt", 1_800_000_000)?;
+	run_backup_at(&source, &backup_root, "2026-05-02T10:00:00Z").success();
+	run_backup_at(&source, &backup_root, "2026-05-03T10:00:00Z").success();
+
+	let stats =
+		fs::read_to_string(Path::new(&backup_root).join("dhb-set-20260503-100000-stats.txt"))?;
+	assert_eq!(
+		workload_count(&stats, "unchanged"),
+		2,
+		"Both should be unchanged once settled:\n{stats}"
+	);
+	Ok(())
+}
+
+#[test]
 fn test_large_files_whose_content_exists_are_linked() -> io::Result<()> {
 	// Over the memory limit a file is written while it's hashed, then
 	// replaced by a link if its content turns out to be backed up already
