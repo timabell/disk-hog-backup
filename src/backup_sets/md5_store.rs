@@ -103,7 +103,8 @@ impl Md5Store {
 		Ok(store)
 	}
 
-	pub fn save(&self) -> io::Result<()> {
+	/// Write the list and its checksum, returning both their paths
+	pub fn save(&self) -> io::Result<(PathBuf, PathBuf)> {
 		let md5_file_path = self.output_dir.join(format!("{}.md5", self.session_id));
 		let mut file = BufWriter::new(File::create(&md5_file_path)?);
 
@@ -139,12 +140,9 @@ impl Md5Store {
 		// Flush explicitly: errors (e.g. disk full) are lost if left to drop
 		file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
 
-		eprintln!();
-		eprintln!("MD5 hashes saved to: {}", md5_file_path.display());
+		let checksum_path = Md5Store::create_md5_checksum_of_md5_file(&md5_file_path)?;
 
-		Md5Store::create_md5_checksum_of_md5_file(&md5_file_path)?;
-
-		Ok(())
+		Ok((md5_file_path, checksum_path))
 	}
 
 	/// Roughly how many bytes `save` will write: one "<hash>  <path>" line
@@ -250,7 +248,7 @@ impl Md5Store {
 		unescaped_path
 	}
 
-	fn create_md5_checksum_of_md5_file(md5_file_path: &Path) -> io::Result<()> {
+	fn create_md5_checksum_of_md5_file(md5_file_path: &Path) -> io::Result<PathBuf> {
 		// The checksum file is named after the md5 file with .md5 appended
 		// e.g., dhb-set-test.md5 -> dhb-set-test.md5.md5
 		let md5_file_name = md5_file_path
@@ -275,9 +273,7 @@ impl Md5Store {
 		let mut file = File::create(&md5_checksum_path)?;
 		writeln!(file, "{}  {}", hash_hex, md5_file_name)?;
 
-		eprintln!("MD5 checksum saved to: {}", md5_checksum_path.display());
-
-		Ok(())
+		Ok(md5_checksum_path)
 	}
 }
 

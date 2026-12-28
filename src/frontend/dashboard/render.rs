@@ -10,8 +10,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use crate::output::plain::format_record;
-use crate::output::{FileRecord, LogRecord};
+use crate::events::FileRecord;
+use crate::frontend::plain::format_file;
 use crate::report::backup_stats::{CurrentFile, Skipped};
 use crate::report::counters::{FileCase, Op, OpTotals, Snapshot};
 use crate::report::design_report::{format_per_call, time_categories, verdict};
@@ -444,7 +444,7 @@ fn recent_lines(view: &View) -> Vec<Line<'static>> {
 	let mut lines: Vec<Line> = view
 		.recent
 		.iter()
-		.map(|file| Line::raw(format_record(&LogRecord::File(file.clone()))))
+		.map(|file| Line::raw(format_file(file)))
 		.collect();
 	if let Some(current) = &view.current {
 		let read = view
@@ -524,7 +524,7 @@ fn format_hms(duration: Duration) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::output::Outcome;
+	use crate::events::Outcome;
 	use crate::report::counters::Count;
 	use ratatui::Terminal;
 	use ratatui::backend::TestBackend;

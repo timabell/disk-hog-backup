@@ -26,7 +26,7 @@ use crate::dhcopy::metadata::{
 	copy_file_metadata, files_match_by_mtime, same_metadata, sync_hardlink_metadata,
 };
 use crate::dhcopy::space::ensure_space;
-use crate::output::{FileRecord, Outcome};
+use crate::events::{FileRecord, Outcome};
 use crate::report::backup_stats::CurrentFile;
 use crate::report::counters::{Counters, FileCase, Op};
 

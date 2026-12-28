@@ -12,8 +12,8 @@ fn get_stats_file_path(output_dir: &Path, session_id: &str) -> PathBuf {
 }
 
 impl BackupStats {
-	/// Format the backup summary as a vector of lines
-	fn format_summary(&self) -> Vec<String> {
+	/// The summary and design report, as saved in the stats file
+	pub fn format_summary(&self) -> Vec<String> {
 		let elapsed = self.elapsed();
 		let end_timestamp = Utc::now();
 
@@ -133,7 +133,8 @@ impl BackupStats {
 	}
 
 	/// Save the statistics to a formatted text file alongside the backup folder
-	pub fn save(&self) -> io::Result<()> {
+	/// Returns the file's path
+	pub fn save(&self) -> io::Result<PathBuf> {
 		let stats_path = get_stats_file_path(&self.inner.output_dir, &self.inner.session_id);
 		let mut file = File::create(&stats_path)?;
 
@@ -141,17 +142,7 @@ impl BackupStats {
 			writeln!(file, "{}", line)?;
 		}
 
-		eprintln!("Backup Statistics saved to: {}", stats_path.display());
-
-		Ok(())
-	}
-
-	/// Print a summary of the statistics to console
-	pub fn print_summary(&self) {
-		eprintln!();
-		for line in self.format_summary() {
-			eprintln!("{}", line);
-		}
+		Ok(stats_path)
 	}
 
 	fn format_disk_identity(&self) -> Vec<String> {

@@ -398,16 +398,13 @@ impl BackupStats {
 		}
 	}
 
-	/// Print warning about vanished files (call after stats summary)
-	pub fn print_vanished_files(&self) {
-		if let Ok(vanished) = self.inner.vanished_files.lock()
-			&& !vanished.is_empty()
-		{
-			eprintln!("\nWarning: The following paths vanished during processing");
-			for path in vanished.iter() {
-				eprintln!("{}", path.display());
-			}
-		}
+	/// Paths that vanished between being listed and being read
+	pub fn vanished_files(&self) -> Vec<PathBuf> {
+		self.inner
+			.vanished_files
+			.lock()
+			.map(|v| v.clone())
+			.unwrap_or_default()
 	}
 
 	/// Record that a file was inaccessible due to permission denied
@@ -417,19 +414,13 @@ impl BackupStats {
 		}
 	}
 
-	/// Print warning about inaccessible files (call after stats summary)
-	pub fn print_inaccessible_files(&self) {
-		if let Ok(inaccessible) = self.inner.inaccessible_files.lock()
-			&& !inaccessible.is_empty()
-		{
-			eprintln!(
-				"\nWarning: The following {} paths were inaccessible (permission denied):",
-				inaccessible.len()
-			);
-			for path in inaccessible.iter() {
-				eprintln!("  {}", path.display());
-			}
-		}
+	/// Paths that couldn't be read (permission denied)
+	pub fn inaccessible_files(&self) -> Vec<PathBuf> {
+		self.inner
+			.inaccessible_files
+			.lock()
+			.map(|v| v.clone())
+			.unwrap_or_default()
 	}
 
 	/// Bytes of source files backed up so far, linked or copied

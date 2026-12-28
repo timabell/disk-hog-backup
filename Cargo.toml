@@ -14,7 +14,7 @@ glob = "0.3.4"
 md5 = "0.8.1"
 rand = "0.10.5"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
-rustix = { version = "1.1.7", features = ["fs"] }
+rustix = { version = "1.1.7", features = ["fs", "termios"] }
 sysinfo = "0.40"
 
 [target.'cfg(target_os = "linux")'.dependencies]
