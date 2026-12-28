@@ -18,6 +18,7 @@ use crate::backup_sets::existing_sets::{ExistingSetFile, ExistingSets};
 use crate::backup_sets::md5_store::Md5Store;
 use crate::dhcopy::copy_folder::CopyConfig;
 use crate::disk_space::DiskSpace;
+use crate::report::counters::{Counters, FileCase, Op};
 
 const CHUNK_SIZE: usize = 256 * 1024; // 256KB per chunk
 const MAX_QUEUE_CHUNKS: usize = 32; // Limit read-ahead to 32 chunks per file
@@ -49,20 +50,12 @@ impl BackupContext {
 		backup_root: &Path,
 		existing_sets: ExistingSets,
 		session_id: &str,
-		total_bytes: u64,
-		size_calc_duration: Duration,
 		initial_disk_space: Option<DiskSpace>,
 	) -> Self {
 		BackupContext {
 			existing_sets,
 			new_md5_store: Md5Store::new(backup_root, session_id),
-			stats: BackupStats::new(
-				backup_root,
-				session_id,
-				total_bytes,
-				size_calc_duration,
-				initial_disk_space,
-			),
+			stats: BackupStats::new(backup_root, session_id, initial_disk_space),
 		}
 	}
 
@@ -77,14 +70,6 @@ impl BackupContext {
 	/// Returns the path where the MD5 file will be saved.
 	pub fn md5_file_path(&self) -> std::path::PathBuf {
 		self.new_md5_store.md5_file_path()
-	}
-
-	pub fn save_stats(&self) -> io::Result<()> {
-		self.stats.save()
-	}
-
-	pub fn print_stats_summary(&self) {
-		self.stats.print_summary()
 	}
 }
 
@@ -121,7 +106,10 @@ pub fn ensure_space(
 
 	let wanted = bytes.saturating_add(SPACE_HEADROOM);
 	loop {
-		let available = available_space(backup_root)?;
+		let available = context
+			.stats
+			.counters()
+			.time(Op::DstMeta, || available_space(backup_root))?;
 		if available >= wanted {
 			return Ok(());
 		}
@@ -139,9 +127,11 @@ pub fn ensure_space(
 		if let Some(prev) = &most_recent {
 			exclude.push(prev.as_path());
 		}
-		let sets = set_manager::list_backup_sets(backup_root)?;
-		let mut rng = rand::rng();
-		let to_delete = set_manager::select_set_to_delete(&sets, &mut rng, 2.0, &exclude)?;
+		let to_delete = context.stats.counters().time(Op::AutoDelete, || {
+			let sets = set_manager::list_backup_sets(backup_root)?;
+			let mut rng = rand::rng();
+			set_manager::select_set_to_delete(&sets, &mut rng, 2.0, &exclude)
+		})?;
 
 		let Some(set) = to_delete else {
 			let kept = most_recent
@@ -170,7 +160,10 @@ pub fn ensure_space(
 		};
 
 		eprintln!("🗑️ Deleting backup set: {}", set.name);
-		set_manager::delete_backup_set(&set.path)?;
+		context
+			.stats
+			.counters()
+			.time(Op::AutoDelete, || set_manager::delete_backup_set(&set.path))?;
 		context.stats.add_deleted_set(set.name.clone());
 		context.existing_sets.remove_set(&set.path);
 		eprintln!("Deleted backup set {}", set.name);
@@ -196,7 +189,8 @@ pub fn copy_file_with_streaming(
 	config: &CopyConfig,
 	current_backup_set: &Path,
 ) -> io::Result<bool> {
-	let src_metadata = match src_path.metadata() {
+	let counters = context.stats.counters();
+	let src_metadata = match counters.time(Op::SrcMeta, || src_path.metadata()) {
 		Ok(m) => m,
 		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
 			// File vanished before we could copy it
@@ -218,7 +212,7 @@ pub fn copy_file_with_streaming(
 	// writing any data, so don't delete sets to make room for them.
 	// Done before the lookup below as it may remove sets from the index.
 	if config.options.auto_delete
-		&& !get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets).1
+		&& !get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets, counters).1
 	{
 		ensure_space(
 			file_size,
@@ -228,11 +222,15 @@ pub fn copy_file_with_streaming(
 		)?;
 	}
 
-	let (existing_file, _) =
-		get_matching_existing_file(rel_path, &src_metadata, &context.existing_sets);
+	let (existing_file, unchanged) = get_matching_existing_file(
+		rel_path,
+		&src_metadata,
+		&context.existing_sets,
+		context.stats.counters(),
+	);
 	let existing_path = existing_file.as_ref().map(ExistingSetFile::full_path);
 
-	let (outcome, src_hash) = stream_with_unified_pipeline(StreamPipelineArgs {
+	let (outcome, src_hash, written) = stream_with_unified_pipeline(StreamPipelineArgs {
 		src_path,
 		dst_path,
 		existing_file: existing_file
@@ -246,15 +244,17 @@ pub fn copy_file_with_streaming(
 	// If not hardlinked to the same path, look for the same content anywhere
 	// in any existing set (moved/renamed files, or content seen before).
 	// Skipped if the content was found but its inode is already full of links.
+	let counters = context.stats.counters();
 	let mut outcome = outcome;
 	let mut moved_from: Option<ExistingSetFile> = None;
 	if outcome == LinkOutcome::Copied
 		&& let Some(found) = context.existing_sets.find_by_hash(&src_hash)
 	{
 		let found_full_path = found.full_path();
-		if found_full_path.is_file() {
+		if counters.time(Op::DstMeta, || found_full_path.is_file()) {
 			// Remove the copied file and create hardlink instead
-			fs::remove_file(dst_path)?;
+			counters.time(Op::DstMeta, || fs::remove_file(dst_path))?;
+			written.wasted(counters);
 			outcome = link_or_copy(&found_full_path, dst_path, &context.stats)?;
 			if outcome == LinkOutcome::Hardlinked {
 				moved_from = Some(found);
@@ -262,6 +262,34 @@ pub fn copy_file_with_streaming(
 		}
 	}
 	let hardlinked = outcome == LinkOutcome::Hardlinked;
+
+	let case = if unchanged && !config.options.full_hash {
+		FileCase::Unchanged
+	} else if let Some(found) = &moved_from {
+		if found.rel_path == rel_path {
+			FileCase::Reverted
+		} else {
+			FileCase::Moved
+		}
+	} else if let Some(prev) = existing_file.as_ref().filter(|prev| prev.md5 == src_hash) {
+		if prev.md5 == newest_hash_at(&context.existing_sets, rel_path).unwrap_or(prev.md5) {
+			if unchanged {
+				FileCase::Unchanged
+			} else {
+				FileCase::Touched
+			}
+		} else {
+			FileCase::Reverted
+		}
+	} else if existing_file.is_some() {
+		FileCase::Changed
+	} else {
+		FileCase::New
+	};
+	counters.add_file_case(case, file_size);
+	if outcome == LinkOutcome::LinkLimitReached {
+		counters.add_link_cap_copy(file_size);
+	}
 
 	if hardlinked {
 		// The inode is shared with existing sets, so this updates them too
@@ -321,6 +349,11 @@ pub fn copy_file_with_streaming(
 	Ok(hardlinked)
 }
 
+/// The content of the newest copy at this path, in any set
+fn newest_hash_at(existing_sets: &ExistingSets, rel_path: &Path) -> Option<[u8; 16]> {
+	existing_sets.find_by_path(rel_path).next().map(|f| f.md5)
+}
+
 // An existing copy of the file at the same relative path, from any set.
 // Prefers a version whose size and mtime match the source so the MD5 can be
 // skipped (returned with `true`); otherwise any version, to compare against
@@ -329,10 +362,11 @@ fn get_matching_existing_file<'a>(
 	rel_path: &Path,
 	src_metadata: &fs::Metadata,
 	existing_sets: &'a ExistingSets,
+	counters: &Counters,
 ) -> (Option<ExistingSetFile<'a>>, bool) {
 	let mut fallback = None;
 	for prev in existing_sets.find_by_path(rel_path) {
-		let Ok(prev_metadata) = prev.full_path().metadata() else {
+		let Ok(prev_metadata) = counters.time(Op::DstMeta, || prev.full_path().metadata()) else {
 			continue;
 		};
 		if !prev_metadata.is_file() {
@@ -377,7 +411,8 @@ fn files_match_by_mtime(
 // Helper function to copy file metadata (timestamps, permissions)
 // Note: Takes BackupStats to track vanished files
 fn copy_file_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> io::Result<()> {
-	let src_metadata = match fs::metadata(src_path) {
+	let counters = stats.counters();
+	let src_metadata = match counters.time(Op::SrcMeta, || fs::metadata(src_path)) {
 		Ok(m) => m,
 		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
 			// File vanished after copy - file was modified during backup
@@ -391,14 +426,14 @@ fn copy_file_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> 
 	#[cfg(unix)]
 	{
 		let permissions = src_metadata.permissions();
-		fs::set_permissions(dst_path, permissions)?;
+		counters.time(Op::DstMeta, || fs::set_permissions(dst_path, permissions))?;
 	}
 
 	// Copy file timestamps
 	let times = fs::FileTimes::new()
 		.set_accessed(src_metadata.accessed()?)
 		.set_modified(src_metadata.modified()?);
-	fs::set_times(dst_path, times)?;
+	counters.time(Op::DstMeta, || fs::set_times(dst_path, times))?;
 
 	Ok(())
 }
@@ -407,7 +442,8 @@ fn copy_file_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> 
 // the source, changing only what differs. The inode is shared with every
 // set linked to it, so this deliberately updates those too.
 fn sync_hardlink_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats) -> io::Result<()> {
-	let src_metadata = match fs::metadata(src_path) {
+	let counters = stats.counters();
+	let src_metadata = match counters.time(Op::SrcMeta, || fs::metadata(src_path)) {
 		Ok(m) => m,
 		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
 			stats.add_vanished_file(src_path.to_path_buf());
@@ -415,18 +451,20 @@ fn sync_hardlink_metadata(src_path: &Path, dst_path: &Path, stats: &BackupStats)
 		}
 		Err(e) => return Err(e),
 	};
-	let dst_metadata = fs::metadata(dst_path)?;
+	let dst_metadata = counters.time(Op::DstMeta, || fs::metadata(dst_path))?;
 
 	#[cfg(unix)]
 	if src_metadata.permissions() != dst_metadata.permissions() {
-		fs::set_permissions(dst_path, src_metadata.permissions())?;
+		counters.time(Op::DstMeta, || {
+			fs::set_permissions(dst_path, src_metadata.permissions())
+		})?;
 	}
 
 	if !files_match_by_mtime(&src_metadata, &dst_metadata) {
 		let times = fs::FileTimes::new()
 			.set_accessed(src_metadata.accessed()?)
 			.set_modified(src_metadata.modified()?);
-		fs::set_times(dst_path, times)?;
+		counters.time(Op::DstMeta, || fs::set_times(dst_path, times))?;
 	}
 
 	Ok(())
@@ -462,11 +500,14 @@ fn link_or_copy_with(
 	dst: &Path,
 	stats: &BackupStats,
 ) -> io::Result<LinkOutcome> {
-	match link(existing, dst) {
+	let counters = stats.counters();
+	match counters.time(Op::DstMeta, || link(existing, dst)) {
 		Ok(()) => Ok(LinkOutcome::Hardlinked),
 		Err(e) if e.kind() == io::ErrorKind::TooManyLinks => {
 			stats.add_file_link_limit_reached();
-			fs::copy(existing, dst)?;
+			let start = std::time::Instant::now();
+			let bytes = fs::copy(existing, dst)?;
+			counters.record(Op::Write, start.elapsed(), bytes);
 			Ok(LinkOutcome::LinkLimitReached)
 		}
 		Err(e) => Err(e),
@@ -502,7 +543,8 @@ fn compare_metadata(
 	prev_path: &Path,
 	stats: &BackupStats,
 ) -> io::Result<MetadataChange> {
-	let src_metadata = match src_path.metadata() {
+	let counters = stats.counters();
+	let src_metadata = match counters.time(Op::SrcMeta, || src_path.metadata()) {
 		Ok(m) => m,
 		Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
 			// File vanished during hardlink check - track and return error
@@ -521,7 +563,7 @@ fn compare_metadata(
 		}
 		Err(e) => return Err(e),
 	};
-	let prev_metadata = prev_path.metadata()?;
+	let prev_metadata = counters.time(Op::DstMeta, || prev_path.metadata())?;
 
 	Ok(if src_metadata.len() != prev_metadata.len() {
 		MetadataChange::Size
@@ -534,7 +576,9 @@ fn compare_metadata(
 
 // Unified streaming pipeline that reads the file once, computes MD5, and potentially copies
 // Returns (outcome, src_hash)
-fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOutcome, [u8; 16])> {
+fn stream_with_unified_pipeline(
+	args: StreamPipelineArgs,
+) -> io::Result<(LinkOutcome, [u8; 16], Written)> {
 	let StreamPipelineArgs {
 		src_path,
 		dst_path,
@@ -556,15 +600,13 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOut
 		&& change == Some(MetadataChange::None)
 		&& let Some((prev_p, prev_md5)) = existing_file
 	{
-		return Ok((link_or_copy(prev_p, dst_path, stats)?, prev_md5));
+		return Ok((
+			link_or_copy(prev_p, dst_path, stats)?,
+			prev_md5,
+			Written::default(),
+		));
 	}
 
-	match change {
-		None => stats.add_file_new(),
-		Some(MetadataChange::Size) => stats.add_file_size_changed(),
-		Some(MetadataChange::Mtime) => stats.add_file_mtime_changed(),
-		Some(MetadataChange::None) => {} // only hashed because of --full-hash
-	}
 	// A different size means different content, so don't compare MD5
 	let size_changed = change == Some(MetadataChange::Size);
 
@@ -658,27 +700,53 @@ fn stream_with_unified_pipeline(args: StreamPipelineArgs) -> io::Result<(LinkOut
 	if files_match {
 		// Signal writer to cancel remaining buffered writes
 		cancel_write.store(true, Ordering::SeqCst);
-	} else if expected_md5.is_some() {
-		// Had a previous file but hash changed (and size was same)
-		stats.add_file_hash_changed();
 	}
 
 	// Wait for writer to finish
-	writer_handle
+	let written = writer_handle
 		.join()
 		.unwrap_or_else(|_| Err(io::Error::other("Writer thread panicked")))?;
 
 	// If files match, create a hardlink instead of keeping the written copy
 	if files_match && let Some(prev) = prev_path {
+		let counters = stats.counters();
 		// Remove the destination file that was created
-		if dst_path.exists() {
-			fs::remove_file(dst_path)?;
+		if counters.time(Op::DstMeta, || dst_path.exists()) {
+			counters.time(Op::DstMeta, || fs::remove_file(dst_path))?;
 		}
+		written.wasted(counters);
 		// Create a hardlink instead
-		return Ok((link_or_copy(prev, dst_path, stats)?, src_hash));
+		return Ok((
+			link_or_copy(prev, dst_path, stats)?,
+			src_hash,
+			Written::default(),
+		));
 	}
 
-	Ok((LinkOutcome::Copied, src_hash))
+	Ok((LinkOutcome::Copied, src_hash, written))
+}
+
+/// Writes to one destination file, counted under `Write` as they happen and
+/// moved to `Waste` if the copy is then replaced by a link
+#[derive(Debug, Default, Clone, Copy)]
+struct Written {
+	calls: u64,
+	nanos: u64,
+	bytes: u64,
+}
+
+impl Written {
+	fn add(&mut self, counters: &Counters, elapsed: Duration, bytes: u64) {
+		counters.record(Op::Write, elapsed, bytes);
+		self.calls += 1;
+		self.nanos += elapsed.as_nanos() as u64;
+		self.bytes += bytes;
+	}
+
+	/// The copy these writes made was thrown away
+	fn wasted(self, counters: &Counters) {
+		counters.move_writes_to_waste(self.calls, self.nanos, self.bytes);
+	}
 }
 
 /// Check if a block is all zeros (for sparse file detection)
@@ -742,7 +810,8 @@ fn reader_thread(
 	global_memory: &AtomicUsize,
 	stats: &BackupStats,
 ) -> io::Result<()> {
-	let mut file = match File::open(src_path) {
+	let counters = stats.counters();
+	let mut file = match counters.time(Op::SrcMeta, || File::open(src_path)) {
 		Ok(f) => f,
 		Err(e) => {
 			// Track vanished files, send other errors to channels
@@ -776,40 +845,24 @@ fn reader_thread(
 				return Ok(()); // Exit thread gracefully
 			}
 		};
-		stats.add_reader_io_time(start.elapsed().as_nanos() as u64);
+		counters.record(Op::Read, start.elapsed(), bytes_read as u64);
 
 		if bytes_read == 0 {
 			break; // EOF
 		}
 
-		// Track source bytes read
-		stats.add_source_read(bytes_read as u64);
-
 		// Create a chunk wrapped in Arc for the hasher (needs full data for MD5)
 		let chunk = Arc::new(buffer[..bytes_read].to_vec());
 
-		// 2. Time memory throttle (if any)
-		let throttle_start = std::time::Instant::now();
-		let mut throttled = false;
+		// Memory throttle (if any)
 		while global_memory.load(Ordering::SeqCst) + bytes_read > GLOBAL_MAX_BUFFER {
-			throttled = true;
 			thread::sleep(Duration::from_millis(10));
-		}
-		if throttled {
-			let throttle_time = throttle_start.elapsed().as_nanos() as u64;
-			stats.add_memory_throttle_time(throttle_time);
-			stats.inc_memory_throttle_count();
 		}
 
 		// Update global memory usage (counts once, will be decremented by writer)
 		global_memory.fetch_add(bytes_read, Ordering::SeqCst);
 
-		// 3. Sample queue depths before send
-		stats.sample_writer_queue_depth(writer_tx.len() as u64);
-		stats.sample_hasher_queue_depth(hasher_tx.len() as u64);
-
-		// 4. Convert chunk to sparse-aware WriteOps and send to writer
-		let start = std::time::Instant::now();
+		// Convert chunk to sparse-aware WriteOps and send to writer
 		let write_ops = chunk_to_write_ops(&chunk);
 		for op in write_ops {
 			if writer_tx.send(Ok(op)).is_err() {
@@ -818,16 +871,13 @@ fn reader_thread(
 				return Ok(());
 			}
 		}
-		stats.add_reader_send_writer_time(start.elapsed().as_nanos() as u64);
 
-		// 5. Time send to hasher channel (gets full chunk for correct MD5)
-		let start = std::time::Instant::now();
+		// Send to hasher channel (gets full chunk for correct MD5)
 		if hasher_tx.send(Ok(chunk)).is_err() {
 			// Hasher closed (likely due to error from reader) - stop reading gracefully
 			// Hasher's error will propagate through its join
 			return Ok(());
 		}
-		stats.add_reader_send_hasher_time(start.elapsed().as_nanos() as u64);
 	}
 
 	Ok(())
@@ -841,13 +891,7 @@ fn hasher_thread(
 ) -> io::Result<[u8; 16]> {
 	let mut context = Context::new();
 
-	// Track receive time by iterating manually
-	let mut recv_start = std::time::Instant::now();
-
 	for result in data_rx {
-		// 1. Time blocked on receive
-		stats.add_hasher_recv_time(recv_start.elapsed().as_nanos() as u64);
-
 		// Handle errors from reader
 		let chunk = match result {
 			Ok(chunk) => chunk,
@@ -861,15 +905,11 @@ fn hasher_thread(
 			}
 		};
 
-		stats.add_hashed(chunk.len() as u64);
-
-		// 2. Time MD5 hashing
 		let start = std::time::Instant::now();
 		context.consume(&*chunk);
-		stats.add_hasher_hash_time(start.elapsed().as_nanos() as u64);
-
-		// Reset for next iteration
-		recv_start = std::time::Instant::now();
+		stats
+			.counters()
+			.record(Op::Hash, start.elapsed(), chunk.len() as u64);
 	}
 
 	let digest = context.finalize();
@@ -888,18 +928,14 @@ fn writer_thread(
 	cancel_write: Arc<AtomicBool>,
 	global_memory: &AtomicUsize,
 	stats: &BackupStats,
-) -> io::Result<()> {
-	let mut file = File::create(dst_path)?;
+) -> io::Result<Written> {
+	let counters = stats.counters();
+	let mut file = counters.time(Op::DstMeta, || File::create(dst_path))?;
 	let mut file_position: u64 = 0; // Track logical file position for set_len
 	let mut cancelled = false;
-
-	// Track receive time by iterating manually
-	let mut recv_start = std::time::Instant::now();
+	let mut written = Written::default();
 
 	for result in data_rx {
-		// 1. Time blocked on receive
-		stats.add_writer_recv_time(recv_start.elapsed().as_nanos() as u64);
-
 		// Handle errors from reader
 		let op = match result {
 			Ok(op) => op,
@@ -923,48 +959,42 @@ fn writer_thread(
 		if cancelled {
 			// Just decrement memory, don't write
 			global_memory.fetch_sub(op_size, Ordering::SeqCst);
-			recv_start = std::time::Instant::now();
 			continue;
 		}
 
-		// 2. Handle WriteOp (time I/O)
-		let start = std::time::Instant::now();
 		match op {
 			WriteOp::Data(chunk) => {
+				let start = std::time::Instant::now();
 				file.write_all(&chunk)?;
 				let chunk_len = chunk.len();
+				written.add(counters, start.elapsed(), chunk_len as u64);
 				file_position += chunk_len as u64;
-				stats.add_writer_io_time(start.elapsed().as_nanos() as u64);
-				stats.add_target_written(chunk_len as u64);
 				global_memory.fetch_sub(chunk_len, Ordering::SeqCst);
 			}
 			WriteOp::Hole(size) => {
 				file.seek(SeekFrom::Current(size as i64))?;
 				file_position += size as u64;
-				stats.add_writer_io_time(start.elapsed().as_nanos() as u64);
 				stats.add_hole_bytes(size as u64);
 				global_memory.fetch_sub(size, Ordering::SeqCst);
 			}
 		}
-
-		// Reset for next iteration
-		recv_start = std::time::Instant::now();
 	}
 
 	if cancelled {
 		// Clean up cancelled file
-		drop(file);
-		if dst_path.exists() {
-			fs::remove_file(dst_path)?;
+		counters.time(Op::DstMeta, || drop(file));
+		if counters.time(Op::DstMeta, || dst_path.exists()) {
+			counters.time(Op::DstMeta, || fs::remove_file(dst_path))?;
 		}
-		return Ok(());
+		return Ok(written);
 	}
 
 	// Set final file length to handle trailing holes
 	// (seeking past end of file doesn't set the file size until we write or set_len)
-	file.set_len(file_position)?;
+	counters.time(Op::DstMeta, || file.set_len(file_position))?;
+	counters.time(Op::DstMeta, || drop(file));
 
-	Ok(())
+	Ok(written)
 }
 
 #[cfg(test)]
@@ -973,7 +1003,7 @@ mod link_or_copy_tests {
 	use tempfile::tempdir;
 
 	fn stats_for(dir: &Path) -> BackupStats {
-		BackupStats::new(&dir.join("set"), "set", 0, Duration::ZERO, None)
+		BackupStats::new(&dir.join("set"), "set", None)
 	}
 
 	#[test]

@@ -5,8 +5,11 @@ use std::io::{self};
 use std::path::Path;
 
 use crate::backup::BackupOptions;
+use crate::backup_sets::backup_stats::{BackupStats, ReportInputs};
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::dhcopy::streaming_copy::{BackupContext, copy_file_with_streaming, ensure_space};
+use crate::report::counters::{Counters, Op};
+use crate::report::environment::Environment;
 
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
@@ -15,20 +18,44 @@ use crate::dhcopy::ignore_patterns::IgnoreManager;
 #[cfg(windows)]
 use std::os::windows::fs::{symlink_dir, symlink_file};
 
-/// Calculate the total size of files in a directory (respecting ignore patterns)
-fn calculate_total_size(source_path: &Path) -> io::Result<u64> {
-	let mut total_size = 0u64;
-	let mut ignore_manager = IgnoreManager::new();
+/// Bytes and files found by walking the source before the backup
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct SourceTotals {
+	bytes: u64,
+	files: u64,
+}
 
-	// Load ignore patterns from the source directory
-	let ignore_file = source_path.join(".dhbignore");
-	if ignore_file.exists() {
-		ignore_manager.load_patterns_from_file(&ignore_file)?;
+/// Calculate the total size and number of files in a directory (respecting
+/// ignore patterns)
+fn calculate_total_size(source_path: &Path, counters: &Counters) -> io::Result<SourceTotals> {
+	let mut totals = SourceTotals::default();
+	let ignore_manager = load_ignore_file(source_path, IgnoreManager::new(), counters)?;
+
+	calculate_directory_size_recursive(
+		source_path,
+		source_path,
+		&ignore_manager,
+		&mut totals,
+		counters,
+	)?;
+
+	Ok(totals)
+}
+
+/// `inherited` plus the patterns in the folder's own `.dhbignore`, if any
+fn load_ignore_file(
+	folder: &Path,
+	inherited: IgnoreManager,
+	counters: &Counters,
+) -> io::Result<IgnoreManager> {
+	let mut ignore_manager = inherited;
+	let ignore_file = folder.join(".dhbignore");
+	if counters.time(Op::SrcMeta, || ignore_file.exists()) {
+		counters.time(Op::SrcMeta, || {
+			ignore_manager.load_patterns_from_file(&ignore_file)
+		})?;
 	}
-
-	calculate_directory_size_recursive(source_path, source_path, &ignore_manager, &mut total_size)?;
-
-	Ok(total_size)
+	Ok(ignore_manager)
 }
 
 /// Recursively calculate directory size
@@ -36,16 +63,17 @@ fn calculate_directory_size_recursive(
 	base_path: &Path,
 	current_path: &Path,
 	ignore_manager: &IgnoreManager,
-	total_size: &mut u64,
+	totals: &mut SourceTotals,
+	counters: &Counters,
 ) -> io::Result<()> {
 	// Unreadable folders and entries are skipped here; the backup itself
 	// reports them as inaccessible when it gets to them.
-	let entries = match fs::read_dir(current_path) {
+	let mut entries = match counters.time(Op::SrcMeta, || fs::read_dir(current_path)) {
 		Ok(entries) => entries,
 		Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
 		Err(e) => return Err(e),
 	};
-	for entry in entries {
+	while let Some(entry) = counters.time(Op::SrcMeta, || entries.next()) {
 		let entry = match entry {
 			Ok(entry) => entry,
 			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => continue,
@@ -72,30 +100,26 @@ fn calculate_directory_size_recursive(
 			}
 		}
 
-		if entry_path.is_symlink() {
+		if counters.time(Op::SrcMeta, || entry_path.is_symlink()) {
 			// Skip symlinks (we don't count their target size)
 			continue;
-		} else if entry_path.is_dir() {
-			// Check for local .dhbignore
-			let local_ignore_file = entry_path.join(".dhbignore");
-			let mut local_ignore_manager = IgnoreManager::new();
-			local_ignore_manager.patterns = ignore_manager.patterns.clone();
-
-			if local_ignore_file.exists() {
-				local_ignore_manager.load_patterns_from_file(&local_ignore_file)?;
-			}
+		} else if counters.time(Op::SrcMeta, || entry_path.is_dir()) {
+			let local_ignore_manager =
+				load_ignore_file(&entry_path, ignore_manager.clone(), counters)?;
 
 			// Recurse into directory
 			calculate_directory_size_recursive(
 				base_path,
 				&entry_path,
 				&local_ignore_manager,
-				total_size,
+				totals,
+				counters,
 			)?;
 		} else {
 			// Regular file - add its size
-			if let Ok(metadata) = entry_path.metadata() {
-				*total_size += metadata.len();
+			if let Ok(metadata) = counters.time(Op::SrcMeta, || entry_path.metadata()) {
+				totals.bytes += metadata.len();
+				totals.files += 1;
 			}
 		}
 	}
@@ -110,7 +134,8 @@ pub struct CopyConfig<'a> {
 	pub backup_root: &'a str,
 }
 
-/// Performs a backup of a folder with MD5-based hardlinking optimization
+/// Performs a backup of a folder with MD5-based hardlinking optimization.
+/// Returns the stats, for the caller to save once the set is complete.
 pub fn backup_folder(
 	source: &str,
 	dest: &str,
@@ -118,7 +143,7 @@ pub fn backup_folder(
 	session_id: &str,
 	initial_disk_space: Option<crate::disk_space::DiskSpace>,
 	copy_config: CopyConfig,
-) -> io::Result<()> {
+) -> io::Result<BackupStats> {
 	// Test hook: read abort limit once at start (env vars don't change during execution)
 	let test_abort_after: Option<usize> = std::env::var("DHB_TEST_ABORT_AFTER_FILES")
 		.ok()
@@ -126,26 +151,9 @@ pub fn backup_folder(
 
 	eprintln!("backing up folder {} into {}", source, dest);
 
-	// Calculate total size for progress tracking (0 = unknown)
+	// Look up the environment first, then create the backup context, so the
+	// run's counters cover the size check but not the lookups
 	let source_path = Path::new(source);
-	let (total_size, size_calc_duration) = if copy_config.options.skip_size_check {
-		eprintln!("Skipping total size calculation, progress will not show an ETA");
-		(0, std::time::Duration::ZERO)
-	} else {
-		eprintln!("Calculating total size...");
-		let size_calc_start = std::time::Instant::now();
-		let total_size = calculate_total_size(source_path)?;
-		let size_calc_duration = size_calc_start.elapsed();
-		eprintln!(
-			"Total size: {} ({} bytes) - calculated in {:.2}s",
-			ByteSize(total_size),
-			total_size,
-			size_calc_duration.as_secs_f64()
-		);
-		(total_size, size_calc_duration)
-	};
-
-	// Create or initialize the backup context once at the top level
 	let dest_path = Path::new(dest);
 	let existing_set_names = existing_sets
 		.sets()
@@ -157,25 +165,45 @@ pub fn backup_folder(
 				.to_string()
 		})
 		.collect();
-	let mut context = BackupContext::new(
-		dest_path,
-		existing_sets,
-		session_id,
-		total_size,
-		size_calc_duration,
-		initial_disk_space,
-	);
+	let report_inputs = ReportInputs {
+		environment: Environment::detect(source_path, Path::new(copy_config.backup_root)),
+		settings: copy_config.options.settings(),
+		first_backup: existing_sets.is_empty(),
+	};
+	let disk_identity = crate::disk_space::get_disk_identity(Path::new(copy_config.backup_root));
+
+	let mut context = BackupContext::new(dest_path, existing_sets, session_id, initial_disk_space);
 	context.stats.set_existing_sets(existing_set_names);
-	match crate::disk_space::get_disk_identity(Path::new(copy_config.backup_root)) {
+	context.stats.set_report_inputs(report_inputs);
+	match disk_identity {
 		Ok(identity) => context.stats.set_disk_identity(identity),
 		Err(e) => eprintln!("Warning: could not identify backup disk: {}", e),
+	}
+
+	// Calculate total size for progress tracking (0 = unknown)
+	if copy_config.options.skip_size_check {
+		eprintln!("Skipping total size calculation, progress will not show an ETA");
+	} else {
+		eprintln!("Calculating total size...");
+		let size_calc_start = std::time::Instant::now();
+		let totals = calculate_total_size(source_path, context.stats.counters())?;
+		let size_calc_duration = size_calc_start.elapsed();
+		eprintln!(
+			"Total size: {} ({} bytes, {} files) - calculated in {:.2}s",
+			ByteSize(totals.bytes),
+			totals.bytes,
+			totals.files,
+			size_calc_duration.as_secs_f64()
+		);
+		context
+			.stats
+			.set_size_check(totals.bytes, totals.files, size_calc_duration);
 	}
 
 	// Track ignored paths
 	let mut ignored_paths = HashSet::new();
 
 	// Process the files and directories using our custom ignore implementation
-	let source_path = Path::new(source);
 	process_directory(
 		source_path,
 		dest_path,
@@ -217,20 +245,7 @@ pub fn backup_folder(
 		context.stats.set_md5_store_size(md5_metadata.len());
 	}
 
-	// Capture final disk space before saving stats
-	// dest_path is the backup set path, we need the parent (backup root) for disk space
-	if let Some(backup_root) = dest_path.parent()
-		&& let Ok(final_disk_space) = crate::disk_space::get_disk_space(backup_root)
-	{
-		context.stats.set_final_disk_space(final_disk_space);
-	}
-
-	context.save_stats()?;
-	context.print_stats_summary();
-	context.stats.print_vanished_files();
-	context.stats.print_inaccessible_files();
-
-	Ok(())
+	Ok(context.stats)
 }
 
 /// Process a directory using our custom ignore implementation
@@ -242,15 +257,12 @@ fn process_directory(
 	copy_config: &CopyConfig,
 	test_abort_after: Option<usize>,
 ) -> io::Result<()> {
+	let counters = context.stats.counters();
 	// Create the destination directory if it doesn't exist
-	fs::create_dir_all(dest_path)?;
+	counters.time(Op::DstMeta, || fs::create_dir_all(dest_path))?;
 
 	// Load ignore patterns
-	let mut ignore_manager = IgnoreManager::new();
-	let ignore_file = source_path.join(".dhbignore");
-	if ignore_file.exists() {
-		ignore_manager.load_patterns_from_file(&ignore_file)?;
-	}
+	let ignore_manager = load_ignore_file(source_path, IgnoreManager::new(), counters)?;
 
 	// Process the directory recursively
 	process_directory_recursive(
@@ -278,7 +290,11 @@ fn process_directory_recursive(
 	test_abort_after: Option<usize>,
 ) -> io::Result<()> {
 	// Read the directory entries
-	let entries = match fs::read_dir(current_path) {
+	let mut entries = match context
+		.stats
+		.counters()
+		.time(Op::SrcMeta, || fs::read_dir(current_path))
+	{
 		Ok(entries) => entries,
 		Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
 			// Directory is inaccessible - log and continue
@@ -296,7 +312,12 @@ fn process_directory_recursive(
 		Err(e) => return Err(e),
 	};
 
-	for entry in entries {
+	while let Some(entry) = context
+		.stats
+		.counters()
+		.time(Op::SrcMeta, || entries.next())
+	{
+		let counters = context.stats.counters();
 		let entry = match entry {
 			Ok(e) => e,
 			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
@@ -334,7 +355,7 @@ fn process_directory_recursive(
 		#[cfg(unix)]
 		{
 			use std::os::unix::fs::FileTypeExt;
-			let file_type = match entry.file_type() {
+			let file_type = match counters.time(Op::SrcMeta, || entry.file_type()) {
 				Ok(ft) => ft,
 				Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
 					context
@@ -367,8 +388,8 @@ fn process_directory_recursive(
 			}
 		}
 
-		if entry_path.is_symlink() {
-			let target = match fs::read_link(&entry_path) {
+		if counters.time(Op::SrcMeta, || entry_path.is_symlink()) {
+			let target = match counters.time(Op::SrcMeta, || fs::read_link(&entry_path)) {
 				Ok(t) => t,
 				Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
 					context
@@ -385,30 +406,24 @@ fn process_directory_recursive(
 				Err(e) => return Err(e),
 			};
 
-			#[cfg(unix)]
-			symlink(&target, &entry_dest_path)?;
+			counters.time(Op::DstMeta, || {
+				#[cfg(unix)]
+				return symlink(&target, &entry_dest_path);
 
-			#[cfg(windows)]
-			if target.is_dir() {
-				symlink_dir(&target, &entry_dest_path)?;
-			} else {
-				symlink_file(&target, &entry_dest_path)?;
-			}
-		} else if entry_path.is_dir() {
+				#[cfg(windows)]
+				if target.is_dir() {
+					symlink_dir(&target, &entry_dest_path)
+				} else {
+					symlink_file(&target, &entry_dest_path)
+				}
+			})?;
+		} else if counters.time(Op::SrcMeta, || entry_path.is_dir()) {
 			// Create the directory in the destination
-			fs::create_dir_all(&entry_dest_path)?;
+			counters.time(Op::DstMeta, || fs::create_dir_all(&entry_dest_path))?;
 
-			// Check for a .dhbignore file in this directory
-			let local_ignore_file = entry_path.join(".dhbignore");
-			let mut local_ignore_manager = IgnoreManager::new();
-
-			// Start with the parent ignore patterns
-			local_ignore_manager.patterns = ignore_manager.patterns.clone();
-
-			// Add any local ignore patterns
-			if local_ignore_file.exists() {
-				local_ignore_manager.load_patterns_from_file(&local_ignore_file)?;
-			}
+			// The parent's ignore patterns plus any in this directory
+			let local_ignore_manager =
+				load_ignore_file(&entry_path, ignore_manager.clone(), counters)?;
 
 			// Process this directory recursively
 			process_directory_recursive(
@@ -424,11 +439,11 @@ fn process_directory_recursive(
 		} else {
 			// Ensure parent directories exist
 			if let Some(parent) = entry_dest_path.parent() {
-				fs::create_dir_all(parent)?;
+				counters.time(Op::DstMeta, || fs::create_dir_all(parent))?;
 			}
 
 			// Output the full path of the file being processed with size
-			let metadata = match entry_path.metadata() {
+			let metadata = match counters.time(Op::SrcMeta, || entry_path.metadata()) {
 				Ok(m) => m,
 				Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
 					// File vanished between directory scan and processing
@@ -516,8 +531,15 @@ mod tests {
 		fs::create_dir(source.join("subdir"))?;
 		fs::write(source.join("subdir/file3.txt"), "test")?; // 4 bytes
 
-		let total = calculate_total_size(source)?;
-		assert_eq!(total, 16, "Should calculate total size of all files");
+		let total = calculate_total_size(source, &Counters::new())?;
+		assert_eq!(
+			total,
+			SourceTotals {
+				bytes: 16,
+				files: 3
+			},
+			"Should add up the size and count of all files"
+		);
 
 		Ok(())
 	}
@@ -534,7 +556,7 @@ mod tests {
 		// Create .dhbignore to ignore .log files
 		fs::write(source.join(".dhbignore"), "*.log\n")?; // 6 bytes
 
-		let total = calculate_total_size(source)?;
+		let total = calculate_total_size(source, &Counters::new())?.bytes;
 		// Total should be: keep.txt (4) + .dhbignore (6) = 10
 		// ignore.log should be excluded
 		assert_eq!(

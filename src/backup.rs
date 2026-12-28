@@ -7,6 +7,7 @@ use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::set_namer;
 use crate::dhcopy::copy_folder;
 use crate::disk_space;
+use crate::report::counters::Op;
 use bytesize::ByteSize;
 
 /// Options controlling how a backup is made
@@ -20,6 +21,18 @@ pub struct BackupOptions {
 	/// Always hash source files instead of trusting a matching size and
 	/// mtime to mean a file is unchanged
 	pub full_hash: bool,
+}
+
+impl BackupOptions {
+	/// Every setting in effect, defaults included, for the design report
+	pub fn settings(&self) -> Vec<(&'static str, String)> {
+		let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
+		vec![
+			("full hash", on_off(self.full_hash)),
+			("auto-delete", on_off(self.auto_delete)),
+			("size check", on_off(!self.skip_size_check)),
+		]
+	}
 }
 
 /// Performs a backup from source to destination.
@@ -63,7 +76,7 @@ pub fn backup(source: &str, dest: &str, options: &BackupOptions) -> io::Result<S
 
 	// Copy the source folder to the backup set, using hardlinks for unchanged files.
 	// Pass the final name (without wip_) as session_id so MD5/stats files use the final name.
-	copy_folder::backup_folder(
+	let stats = copy_folder::backup_folder(
 		source,
 		wip_backup_set_path.to_str().unwrap(),
 		existing_sets,
@@ -79,13 +92,25 @@ pub fn backup(source: &str, dest: &str, options: &BackupOptions) -> io::Result<S
 	// complete, or unplugging the disk soon after could leave a "complete"
 	// set with empty or partial files.
 	eprintln!("Flushing writes to the backup disk...");
-	sync_filesystem(Path::new(dest))?;
+	let counters = stats.counters();
+	counters.time(Op::FinalSync, || sync_filesystem(Path::new(dest)))?;
 
 	// Backup completed successfully - rename backup set folder from wip_ to final name
 	// (MD5 and stats files already use the final name via session_id)
 	let final_backup_set_path = Path::new(dest).join(&backup_set_name);
-	fs::rename(&wip_backup_set_path, &final_backup_set_path)?;
-	sync_filesystem(Path::new(dest))?;
+	counters.time(Op::DstMeta, || {
+		fs::rename(&wip_backup_set_path, &final_backup_set_path)
+	})?;
+	counters.time(Op::FinalSync, || sync_filesystem(Path::new(dest)))?;
+
+	// Stats last, so they include the final sync
+	if let Ok(final_disk_space) = disk_space::get_disk_space(Path::new(dest)) {
+		stats.set_final_disk_space(final_disk_space);
+	}
+	stats.save()?;
+	stats.print_summary();
+	stats.print_vanished_files();
+	stats.print_inaccessible_files();
 
 	Ok(backup_set_name)
 }
