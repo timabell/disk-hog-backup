@@ -1801,6 +1801,9 @@ fn test_duplicates_within_one_backup_are_linked() -> io::Result<()> {
 	create_test_file(&source, "a/photo.jpg", "same picture")?;
 	create_test_file(&source, "b/copy of photo.jpg", "same picture")?;
 	create_test_file(&source, "other.txt", "different")?;
+	// Copied keeping the mtime, like cp -p
+	set_mtime(&source, "a/photo.jpg", 1_700_000_000)?;
+	set_mtime(&source, "b/copy of photo.jpg", 1_700_000_000)?;
 
 	run_backup_at(&source, &backup_root, "2026-02-01T10:00:00Z").success();
 
@@ -1821,6 +1824,45 @@ fn test_duplicates_within_one_backup_are_linked() -> io::Result<()> {
 	Ok(())
 }
 
+fn set_mtime(base_folder: &str, path: &str, secs: u64) -> io::Result<()> {
+	fs::File::options()
+		.write(true)
+		.open(Path::new(base_folder).join(path))?
+		.set_modified(time::SystemTime::UNIX_EPOCH + time::Duration::from_secs(secs))
+}
+
+#[test]
+fn test_copies_with_different_mtimes_stay_unchanged() -> io::Result<()> {
+	// Linking the copies would make them share one mtime, so one would
+	// always look changed, and fixing it would break the other
+	let source = create_tmp_folder("dup_mtime_source")?;
+	let backup_root = create_tmp_folder("dup_mtime_backups")?;
+	create_test_file(&source, "original.txt", "same content")?;
+	create_test_file(&source, "copy.txt", "same content")?;
+	set_mtime(&source, "original.txt", 1_700_000_000)?;
+	set_mtime(&source, "copy.txt", 1_800_000_000)?;
+
+	run_backup_at(&source, &backup_root, "2026-04-01T10:00:00Z").success();
+	run_backup_at(&source, &backup_root, "2026-04-02T10:00:00Z").success();
+
+	let stats =
+		fs::read_to_string(Path::new(&backup_root).join("dhb-set-20260402-100000-stats.txt"))?;
+	assert_eq!(
+		workload_count(&stats, "unchanged"),
+		2,
+		"Both should be unchanged on the next backup:\n{stats}"
+	);
+	let set = Path::new(&backup_root).join("dhb-set-20260402-100000");
+	for (name, secs) in [("original.txt", 1_700_000_000), ("copy.txt", 1_800_000_000)] {
+		assert_eq!(
+			fs::metadata(set.join(name))?.modified()?,
+			time::SystemTime::UNIX_EPOCH + time::Duration::from_secs(secs),
+			"{name} should keep its own mtime"
+		);
+	}
+	Ok(())
+}
+
 #[test]
 fn test_large_files_whose_content_exists_are_linked() -> io::Result<()> {
 	// Over the memory limit a file is written while it's hashed, then
@@ -1830,6 +1872,8 @@ fn test_large_files_whose_content_exists_are_linked() -> io::Result<()> {
 	let content = "large file content ".repeat(1000);
 	create_test_file(&source, "videos/clip.mp4", &content)?;
 	create_test_file(&source, "videos/clip copy.mp4", &content)?;
+	set_mtime(&source, "videos/clip.mp4", 1_700_000_000)?;
+	set_mtime(&source, "videos/clip copy.mp4", 1_700_000_000)?;
 
 	let backup = |timestamp: &str| {
 		disk_hog_backup_cmd()
