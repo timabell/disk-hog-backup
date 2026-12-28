@@ -349,6 +349,7 @@ fn process_directory_recursive(
 				.log
 				.message(format!("Ignoring: {}", entry_path.display()));
 			ignored_paths.insert(entry_path.display().to_string());
+			context.stats.add_ignored();
 			continue;
 		}
 

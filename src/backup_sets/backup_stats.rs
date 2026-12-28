@@ -85,6 +85,23 @@ struct BackupStatsInner {
 
 	// The file being backed up, for the live display
 	current_file: Mutex<Option<CurrentFile>>,
+
+	// Paths skipped because a .dhbignore matched them
+	ignored: AtomicU64,
+}
+
+/// Paths not backed up, by reason
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Skipped {
+	pub ignored: u64,
+	pub inaccessible: u64,
+	pub vanished: u64,
+}
+
+impl Skipped {
+	pub fn total(&self) -> u64 {
+		self.ignored + self.inaccessible + self.vanished
+	}
 }
 
 /// The file being backed up right now
@@ -164,6 +181,7 @@ impl BackupStats {
 				vanished_files: Mutex::new(Vec::new()),
 				inaccessible_files: Mutex::new(Vec::new()),
 				current_file: Mutex::new(None),
+				ignored: AtomicU64::new(0),
 			}),
 		}
 	}
@@ -239,6 +257,31 @@ impl BackupStats {
 
 	pub fn current_file(&self) -> Option<CurrentFile> {
 		self.inner.current_file.lock().ok().and_then(|c| c.clone())
+	}
+
+	/// Record a path skipped because a .dhbignore matched it
+	pub fn add_ignored(&self) {
+		self.inner.ignored.fetch_add(1, Ordering::Relaxed);
+	}
+
+	/// Paths not backed up so far, by reason
+	pub fn skipped(&self) -> Skipped {
+		let len = |list: &Mutex<Vec<PathBuf>>| list.lock().map(|l| l.len() as u64).unwrap_or(0);
+		Skipped {
+			ignored: self.inner.ignored.load(Ordering::Relaxed),
+			inaccessible: len(&self.inner.inaccessible_files),
+			vanished: len(&self.inner.vanished_files),
+		}
+	}
+
+	/// The settings in effect, as in the design report
+	pub fn settings(&self) -> Vec<(&'static str, String)> {
+		self.inner
+			.report_inputs
+			.lock()
+			.ok()
+			.and_then(|inputs| inputs.as_ref().map(|i| i.settings.clone()))
+			.unwrap_or_default()
 	}
 
 	/// Backup sets on the disk at the start (newest first), and those

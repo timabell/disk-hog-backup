@@ -32,3 +32,7 @@ flowchart TD
 ## Measurement
 
 Every call to either disk, every read, write and hash, is timed into the design report's counters (`src/report/counters.rs`). With one thread, the time categories add up to the run time, so the report shows where it went. The report's verdict says how much a hasher thread or a source/destination thread pair could save at most, which is how to tell whether to bring threads back.
+
+## Output thread
+
+The copy thread doesn't print. It sends one record per file (and any messages) into a bounded buffer, and an output thread writes them: as plain buffered lines, or as the live dashboard of [ADR-007](adr/0007-live-dashboard.md) when stdout and stderr are both terminals. The output thread redraws every 200ms, reading the design report's counters and the current file from shared state; it never touches either disk, so the copy path stays single-threaded. If the buffer fills, the copy waits rather than dropping log lines.
