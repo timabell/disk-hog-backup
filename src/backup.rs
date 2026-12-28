@@ -5,9 +5,15 @@ use std::path::Path;
 use crate::backup_sets::WIP_PREFIX;
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::set_namer;
-use crate::dhcopy::copy_folder;
-use crate::disk_space;
+use crate::dhcopy::context::BackupContext;
+use crate::dhcopy::copy_folder::{self, CopyConfig};
+use crate::dhcopy::size_check::calculate_total_size;
+use crate::dhcopy::space::ensure_space;
+use crate::disk_space::{self, DiskSpace};
+use crate::output::{Log, Output};
+use crate::report::backup_stats::{BackupStats, ReportInputs};
 use crate::report::counters::Op;
+use crate::report::environment::Environment;
 use bytesize::ByteSize;
 
 /// Default for [`BackupOptions::memory_limit`]
@@ -133,13 +139,13 @@ pub fn backup(source: &str, dest: &str, options: &BackupOptions) -> io::Result<S
 
 	// Copy the source folder to the backup set, using hardlinks for unchanged files.
 	// Pass the final name (without wip_) as session_id so MD5/stats files use the final name.
-	let stats = copy_folder::backup_folder(
-		source,
-		wip_backup_set_path.to_str().unwrap(),
+	let stats = copy_into_set(
+		Path::new(source),
+		&wip_backup_set_path,
 		existing_sets,
 		&backup_set_name,
-		Some(initial_disk_space),
-		copy_folder::CopyConfig {
+		initial_disk_space,
+		&copy_folder::CopyConfig {
 			options,
 			backup_root: dest,
 		},
@@ -170,6 +176,107 @@ pub fn backup(source: &str, dest: &str, options: &BackupOptions) -> io::Result<S
 	stats.print_inaccessible_files();
 
 	Ok(backup_set_name)
+}
+
+/// Copy the source into the new set, with the output thread running, then
+/// save the set's MD5 list. Returns the stats, for the caller to save once
+/// the set is complete.
+fn copy_into_set(
+	source_path: &Path,
+	dest_path: &Path,
+	existing_sets: ExistingSets,
+	session_id: &str,
+	initial_disk_space: DiskSpace,
+	copy_config: &CopyConfig,
+) -> io::Result<BackupStats> {
+	let backup_root = Path::new(copy_config.backup_root);
+	eprintln!(
+		"backing up folder {} into {}",
+		source_path.display(),
+		dest_path.display()
+	);
+
+	// Look up the environment first, then create the backup context, so the
+	// run's counters cover the size check but not the lookups
+	let existing_set_names = existing_sets
+		.sets()
+		.iter()
+		.map(|set| {
+			set.file_name()
+				.unwrap_or_default()
+				.to_string_lossy()
+				.to_string()
+		})
+		.collect();
+	let report_inputs = ReportInputs {
+		environment: Environment::detect(source_path, backup_root),
+		settings: copy_config.options.settings(),
+		first_backup: existing_sets.is_empty(),
+	};
+	let disk_identity = disk_space::get_disk_identity(backup_root);
+
+	let mut context = BackupContext::new(
+		dest_path,
+		existing_sets,
+		session_id,
+		Some(initial_disk_space),
+	);
+	context.stats.set_existing_sets(existing_set_names);
+	context.stats.set_report_inputs(report_inputs);
+	match disk_identity {
+		Ok(identity) => context.stats.set_disk_identity(identity),
+		Err(e) => eprintln!("Warning: could not identify backup disk: {}", e),
+	}
+
+	// Calculate total size for progress tracking (0 = unknown)
+	if copy_config.options.skip_size_check {
+		eprintln!("Skipping total size calculation, progress will not show an ETA");
+	} else {
+		eprintln!("Calculating total size...");
+		let size_calc_start = std::time::Instant::now();
+		let totals = calculate_total_size(source_path, context.stats.counters())?;
+		let size_calc_duration = size_calc_start.elapsed();
+		eprintln!(
+			"Total size: {} ({} bytes, {} files) - calculated in {:.2}s",
+			ByteSize(totals.bytes),
+			totals.bytes,
+			totals.files,
+			size_calc_duration.as_secs_f64()
+		);
+		context
+			.stats
+			.set_size_check(totals.bytes, totals.files, size_calc_duration);
+	}
+
+	// From here the log goes through the output thread, until the copying is
+	// done (or fails: dropping it shows everything logged first)
+	let output = Output::start(
+		&context.stats,
+		copy_config
+			.options
+			.shows_dashboard()
+			.then_some(copy_config.options.dashboard_window),
+	);
+	context.log = output.log();
+	copy_folder::copy_folder(source_path, dest_path, &mut context, copy_config)?;
+	output.finish();
+	context.log = Log::direct();
+
+	// The MD5 list can be hundreds of MB; without it the set is unusable
+	if copy_config.options.auto_delete {
+		ensure_space(
+			context.md5_store_estimated_size(),
+			backup_root,
+			dest_path,
+			&mut context,
+		)?;
+	}
+	context.save_md5_store()?;
+	if let Ok(md5_metadata) = fs::metadata(context.md5_file_path()) {
+		context.stats.set_md5_store_size(md5_metadata.len());
+	}
+
+	Ok(context.stats)
 }
 
 /// Flush all buffered writes for the filesystem containing `path` to disk.
