@@ -68,19 +68,19 @@ jobs:
         - os: ubuntu-latest
           target: x86_64-unknown-linux-musl
           artifact_name: disk-hog-backup-linux-x86_64
-          binary_name: disk-hog-backup
+          binary_suffix: ""
 #        - os: windows-latest
 #          target: x86_64-pc-windows-msvc
 #          artifact_name: disk-hog-backup-windows-x86_64
-#          binary_name: disk-hog-backup.exe
+#          binary_suffix: .exe
 #        - os: macos-latest
 #          target: x86_64-apple-darwin
 #          artifact_name: disk-hog-backup-macos-x86_64
-#          binary_name: disk-hog-backup
+#          binary_suffix: ""
 #        - os: macos-latest
 #          target: aarch64-apple-darwin
 #          artifact_name: disk-hog-backup-macos-aarch64
-#          binary_name: disk-hog-backup
+#          binary_suffix: ""
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v7
@@ -103,6 +103,7 @@ jobs:
         VERSION="${{ inputs.release_tag }}"
         # Strip the 'v' prefix if present
         VERSION="${VERSION#v}"
+        # The workspace's version, and each of its crates in the lock file
         sed -i "s/0\\.0\\.0-git/$VERSION/" Cargo.toml
         sed -i "s/0\\.0\\.0-git/$VERSION/" Cargo.lock
     - name: Update Version (macOS)
@@ -112,6 +113,7 @@ jobs:
         VERSION="${{ inputs.release_tag }}"
         # Strip the 'v' prefix if present
         VERSION="${VERSION#v}"
+        # The workspace's version, and each of its crates in the lock file
         sed -i '' "s/0\\.0\\.0-git/$VERSION/" Cargo.toml
         sed -i '' "s/0\\.0\\.0-git/$VERSION/" Cargo.lock
     - name: Set macOS deployment target
@@ -121,13 +123,16 @@ jobs:
       run: cargo build --target ${{ matrix.target }} --release
     - name: Test
       run: cargo test --verbose --release --no-fail-fast
-    - name: Package Binary
+    - name: Package Binaries
       shell: bash
       run: |
+        # The plain CLI and the TUI, in one archive
+        BINARIES="disk-hog-backup${{ matrix.binary_suffix }} disk-hog-backup-tui${{ matrix.binary_suffix }}"
+        cd "target/${{ matrix.target }}/release"
         if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
-          7z a ${{ matrix.artifact_name }}.zip "target/${{ matrix.target }}/release/${{ matrix.binary_name }}"
+          7z a "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip" $BINARIES
         else
-          tar -czvf ${{ matrix.artifact_name }}.tar.gz -C "target/${{ matrix.target }}/release" "${{ matrix.binary_name }}"
+          tar -czvf "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.tar.gz" $BINARIES
         fi
     - name: Upload Build Artifact
       uses: actions/upload-artifact@v7

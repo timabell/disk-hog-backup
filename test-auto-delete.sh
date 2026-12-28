@@ -92,9 +92,9 @@ run_backup() {
 
 	show_disk_space
 
-	echo "Running: cargo run -- --source $SOURCE_DIR --destination $DEST_DIR --auto-delete"
+	echo "Running: cargo run --bin disk-hog-backup -- --source $SOURCE_DIR --destination $DEST_DIR --auto-delete"
 	echo ""
-	cargo run -- --source "$SOURCE_DIR" --destination "$DEST_DIR" --auto-delete
+	cargo run --bin disk-hog-backup -- --source "$SOURCE_DIR" --destination "$DEST_DIR" --auto-delete
 
 	echo ""
 	echo "Backup run #$run_num completed successfully!"

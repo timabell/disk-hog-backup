@@ -7,12 +7,13 @@ cargo build              # Build the project
 cargo test               # Run all tests
 cargo test <test_name>   # Run a single test
 ./lint.sh                # Run all linting (fmt, clippy, license check, yamllint)
-cargo run -- --source <dir> --destination <dir>  # Run the tool locally
+cargo run --bin disk-hog-backup -- --source <dir> --destination <dir>      # Run the plain CLI
+cargo run --bin disk-hog-backup-tui -- --source <dir> --destination <dir>  # Run the TUI
 ```
 
 ## Testing Approach
 
-Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `tests/*.rs`, with shared helpers in `tests/common/mod.rs`.
+Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `crates/cli/tests/*.rs`, with shared helpers in `crates/cli/tests/common/mod.rs`; the TUI has a few of its own in `crates/tui/tests/`.
 
 For background on this testing philosophy, see: https://0x5.uk/2024/03/27/why-do-automated-tests-matter/
 
@@ -69,6 +70,8 @@ Valid footers:
 ```
 
 ## Code Design
+
+The workspace has three crates: `crates/core` is the backup engine, which never prints and is driven through a `Frontend` it sends events to; `crates/cli` is the plain CLI and the parts the frontends share; `crates/tui` is the terminal dashboard. See [AGENTS.md](../../AGENTS.md) for what's where.
 
 * [Outside-in-tests](https://pod.0x5.uk/25)
 * [Architecture Decision Records (ADRs)](../adr/)

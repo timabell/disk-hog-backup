@@ -1,26 +1,27 @@
-[package]
-name = "disk-hog-backup"
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/cli", "crates/tui"]
+
+[workspace.package]
+# Set from the release tag by CI
 version = "0.0.0-git"
 edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://github.com/timabell/disk-hog-backup"
-description = "A tool for backing up to external disk, making best use of the available space "
 
-[dependencies]
+[workspace.dependencies]
+disk-hog-backup-core = { path = "crates/core" }
+disk-hog-backup = { path = "crates/cli" }
 bytesize = "2.9"
 chrono = "0.4.46"
 clap = { version = "4.6.10", features = ["derive"] }
 glob = "0.3.4"
+libc = "0.2.192"
 md5 = "0.8.1"
 rand = "0.10.5"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
-rustix = { version = "1.1.7", features = ["fs", "termios"] }
+rustix = "1.1.7"
 sysinfo = "0.40"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2.192"
-
-[dev-dependencies]
 assert_cmd = "2.2.2"
 rand_chacha = "0.10"
 regex = "1"

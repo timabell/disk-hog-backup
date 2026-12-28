@@ -18,10 +18,10 @@ mod render;
 
 pub use render::{View, render};
 
-use super::plain::format_event;
-use crate::events::{Event, FileRecord, Frontend};
-use crate::report::backup_stats::BackupStats;
-use crate::report::counters::Snapshot;
+use disk_hog_backup::plain::format_event;
+use disk_hog_backup_core::events::{Event, FileRecord, Frontend};
+use disk_hog_backup_core::report::backup_stats::BackupStats;
+use disk_hog_backup_core::report::counters::Snapshot;
 use render::{HEIGHT, RATE_OPS, RECENT_FILES, steady_rate};
 
 pub struct Dashboard<B: Backend> {
@@ -96,7 +96,7 @@ impl<B: Backend> Dashboard<B> {
 			total_files,
 			skipped: stats.skipped(),
 			free: stats.live_available(),
-			unwritten: super::meminfo::unwritten_bytes(),
+			unwritten: crate::meminfo::unwritten_bytes(),
 			sets,
 			deleted,
 			max_rates: self.max_rates,

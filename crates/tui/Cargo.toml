@@ -1,0 +1,19 @@
+[package]
+name = "disk-hog-backup-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "disk-hog-backup with a live dashboard in the terminal"
+publish = false
+
+[dependencies]
+disk-hog-backup-core.workspace = true
+disk-hog-backup.workspace = true
+bytesize.workspace = true
+clap.workspace = true
+ratatui.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+tempfile.workspace = true

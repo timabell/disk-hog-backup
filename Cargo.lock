@@ -383,15 +383,40 @@ dependencies = [
  "bytesize",
  "chrono",
  "clap",
+ "disk-hog-backup-core",
+ "libc",
+ "rand",
+ "regex",
+ "rustix",
+ "sysinfo",
+]
+
+[[package]]
+name = "disk-hog-backup-core"
+version = "0.0.0-git"
+dependencies = [
+ "bytesize",
+ "chrono",
  "glob",
  "libc",
  "md5",
  "rand",
  "rand_chacha",
- "ratatui",
- "regex",
  "rustix",
  "sysinfo",
+ "tempfile",
+]
+
+[[package]]
+name = "disk-hog-backup-tui"
+version = "0.0.0-git"
+dependencies = [
+ "assert_cmd",
+ "bytesize",
+ "clap",
+ "disk-hog-backup",
+ "disk-hog-backup-core",
+ "ratatui",
  "tempfile",
 ]
 

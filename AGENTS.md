@@ -9,18 +9,29 @@ cargo build              # Build the project
 cargo test               # Run all tests
 cargo test <test_name>   # Run a single test
 ./lint.sh                # Run all linting (fmt, clippy, license check, yamllint)
-cargo run -- --source <dir> --destination <dir>  # Run the backup tool
+cargo run --bin disk-hog-backup -- --source <dir> --destination <dir>      # Run the plain CLI
+cargo run --bin disk-hog-backup-tui -- --source <dir> --destination <dir>  # Run the TUI
 ```
 
 ## Architecture Overview
 
-Disk Hog Backup is a CLI backup tool written in Rust that creates backups as normal folders with hardlinks for unchanged files. It uses MD5 checksums for file integrity verification.
+Disk Hog Backup is a backup tool written in Rust that creates backups as normal folders with hardlinks for unchanged files. It uses MD5 checksums for file integrity verification.
 
-### Module Structure
+### Crates
 
-- `src/main.rs` - CLI entry point using clap for argument parsing
-- `src/backup.rs` - One backup run: load existing sets, create the `wip_` set, copy, sync, rename, save stats
-- `src/dhcopy/` - Copying the source into the new set
+A Cargo workspace. The engine knows nothing about how it's shown, so other frontends (a desktop app later) can drive it.
+
+- `crates/core/` (`disk-hog-backup-core`) - The backup engine. Never prints or reads input: `backup()` takes a `Frontend` and a `Cancel`, sends `Event`s to the frontend, and returns a `BackupResult` or a typed `BackupError`. No terminal or UI dependencies.
+- `crates/cli/` (`disk-hog-backup`) - The plain CLI binary, and a library the TUI shares: the options (`args.rs`), plain log lines and a progress line (`plain.rs`), and running a backup with Ctrl-C handling, the summary and the exit status (`run.rs`). No ratatui. The end-to-end tests are here.
+- `crates/tui/` (`disk-hog-backup-tui`) - The terminal dashboard binary: the CLI's options plus `--dashboard-window`. Falls back to the plain lines when stdout and stderr aren't both terminals.
+
+### Module Structure (core)
+
+- `backup.rs` - One backup run: load existing sets, create the `wip_` set, copy, sync, rename, save stats
+- `events.rs` - `Event`, the `Frontend` trait, and the output thread that hands events to the frontend (ADR-007)
+- `cancel.rs` - `Cancel`, checked between files
+- `error.rs` - `BackupError`; inside the engine it travels as an `io::Error`'s payload
+- `dhcopy/` - Copying the source into the new set
   - `copy_folder.rs` - Walking the source: ignores, unreadable paths, folders, symlinks
   - `copy_file.rs` - Backing up one file: decide whether it's unchanged, linked by content, or copied
   - `context.rs` - `BackupContext`, the state carried through the walk
@@ -31,22 +42,20 @@ Disk Hog Backup is a CLI backup tool written in Rust that creates backups as nor
   - `flush.rs` - Background flushes while writing (Linux)
   - `size_check.rs` - Adding up the source first, for percentage and ETA
   - `ignore_patterns.rs` - `.dhbignore` file parsing
-- `src/backup_sets/` - The sets on the backup disk
+- `backup_sets/` - The sets on the backup disk
   - `backup_set.rs` - Listing backup sets, dated by name (a `dhb-set-` folder without a valid date is an error)
   - `set_manager.rs` - Weighted-random deletion for auto-delete
   - `md5_store.rs` - MD5 hash file storage and lookup
   - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)
   - `set_namer.rs` - Timestamp-based naming (dhb-set-YYYYMMDD-HHMMSS)
-- `src/report/` - What a run measures and reports (ADR-006)
-  - `backup_stats/` - `BackupStats`, shared by the copy and output threads; `summary.rs` formats the summary saved with each set
+- `report/` - What a run measures and reports (ADR-006)
+  - `backup_stats/` - `BackupStats`, shared by the copy and output threads, and sampled by frontends for progress; `summary.rs` formats the summary saved with each set
   - `counters.rs` - Time, calls and bytes per operation, and counts per file case
   - `design_report.rs` - Formats the design report and its verdict
   - `environment.rs` - OS, CPU, memory and each disk's storage stack
-- `src/output/` - The log and live display (ADR-007): the copy sends one record per file to an output thread
-  - `plain.rs` - Plain log lines and a progress line
-  - `dashboard/` - The ratatui inline dashboard: `mod.rs` samples the counters into a `View`, `render.rs` draws it (a pure function, tested with made-up numbers)
-  - `meminfo.rs` - Data not yet written to disk (Linux)
-- `src/disk_space.rs` - Disk space queries using sysinfo crate
+- `disk_space.rs` - Disk space queries using sysinfo crate
+
+In the TUI, `dashboard/` is the ratatui inline dashboard: `mod.rs` samples the counters into a `View`, `render.rs` draws it (a pure function, tested with made-up numbers); `meminfo.rs` is data not yet written to disk (Linux).
 
 ### Threading Model
 
@@ -58,11 +67,11 @@ Files are copied on one thread (ADR-006, see `doc/dev/threading.md`). For each f
 
 Every existing set must have its `<set>.md5` list alongside it or the backup fails before starting.
 
-Every disk call, read, write and hash is timed into `src/report/counters.rs`; wrap new disk calls in `counters.time(Op::..., || ...)` so the design report's time categories still add up to the run time.
+Every disk call, read, write and hash is timed into `crates/core/src/report/counters.rs`; wrap new disk calls in `counters.time(Op::..., || ...)` so the design report's time categories still add up to the run time.
 
 ## Testing Approach
 
-Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `tests/*.rs`, with shared helpers in `tests/common/mod.rs`.
+Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `crates/cli/tests/*.rs`, with shared helpers in `crates/cli/tests/common/mod.rs`; the TUI has a few of its own in `crates/tui/tests/`.
 
 For background on this testing philosophy, see: https://0x5.uk/2024/03/27/why-do-automated-tests-matter/
 
