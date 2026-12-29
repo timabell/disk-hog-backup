@@ -4,14 +4,25 @@
 
 ### Release binary
 
-Download the latest binary for Linux (x86_64) from the [releases page](https://github.com/timabell/disk-hog-backup/releases), make it executable and put it on your `PATH`, for example:
+The [releases page](https://github.com/timabell/disk-hog-backup/releases) has an archive of the two commands for each platform:
+
+| Platform | Archive |
+|---|---|
+| Linux (x86_64) | `disk-hog-backup-linux-x86_64.tar.gz` |
+| Windows (x86_64) | `disk-hog-backup-windows-x86_64.zip` |
+| macOS (Apple Silicon) | `disk-hog-backup-macos-aarch64.tar.gz` |
+| macOS (Intel) | `disk-hog-backup-macos-x86_64.tar.gz` |
+
+Unpack it and put the programs on your `PATH`, for example on Linux or macOS:
 
 ```sh
-chmod +x disk-hog-backup
-sudo mv disk-hog-backup /usr/local/bin/
+tar -xzf disk-hog-backup-linux-x86_64.tar.gz
+sudo mv disk-hog-backup disk-hog-backup-tui /usr/local/bin/
 ```
 
-The release binary is statically linked (musl), so it doesn't depend on your distribution's libraries.
+The Linux commands are statically linked (musl), so they don't depend on your distribution's libraries.
+
+The binaries aren't signed. On macOS, which blocks unsigned programs that were downloaded, clear the quarantine flag after unpacking: `xattr -d com.apple.quarantine disk-hog-backup*`. On Windows, SmartScreen may ask you to confirm the first time ("More info", then "Run anyway").
 
 ### Nix
 
@@ -45,7 +56,11 @@ The release archive has both. The examples here use `disk-hog-backup`; use `disk
 
 ### Platforms
 
-Linux is the platform it's built and tested on. Some Linux-only features (background flushes, and the unwritten-data figure in the dashboard) are left out elsewhere.
+It's built and tested on Linux, Windows and macOS, and used most on Linux. Some things differ by platform:
+
+- **Linux only:** background flushes (`--flush-interval`), the dashboard's figure for data not yet written to disk, and the backup disk's UUID and label in the stats file.
+- **Linux and macOS:** permissions are backed up, sparse files stay sparse, and the end of a run waits for everything to reach the disk. On macOS that wait is for every disk, not just the backup disk.
+- **Windows:** symlinks and junctions are only backed up if Windows lets you make them (Developer Mode, or run as an administrator); otherwise each is skipped with a warning. The end of a run doesn't wait for the data to reach the disk, as only an administrator can ask Windows to do that, so use "Safely Remove Hardware" or "Eject" before unplugging the backup disk.
 
 ## Your first backup
 

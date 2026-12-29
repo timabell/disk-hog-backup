@@ -6,7 +6,7 @@ Each run makes a new **backup set**: a folder called `dhb-set-YYYYMMDD-HHMMSS` (
 
 Sets share storage through **hardlinks**. A hardlink is a second name for the same data on disk: if `report.pdf` is the same in today's set as yesterday's, today's set has a hardlink to yesterday's copy rather than a second copy. Deleting either set leaves the other intact; the data is only freed when the last name for it is deleted. So you can delete any set, old or new, without breaking the others.
 
-The backup disk needs a filesystem with hardlinks, such as ext4, btrfs or XFS. FAT and exFAT, which many USB disks come formatted with, don't have them.
+The backup disk needs a filesystem with hardlinks, such as ext4, btrfs or XFS on Linux, NTFS on Windows, or APFS on macOS. FAT and exFAT, which many USB disks come formatted with, don't have them.
 
 ## Backing up each file
 
@@ -41,7 +41,7 @@ Files with large runs of zeros, such as virtual machine disk images, are written
 
 | In the source | In the backup |
 |---|---|
-| Regular files, including hidden ones | Copied or linked, with their modification time, access time and (on Linux) permissions. See [Metadata](metadata-trade-off.md) for how hardlinking affects these |
+| Regular files, including hidden ones | Copied or linked, with their modification time, access time and (on Linux and macOS) permissions. See [Metadata](metadata-trade-off.md) for how hardlinking affects these |
 | Folders, including empty ones | Recreated |
 | Symbolic links | Recreated as symbolic links with the same target. They aren't followed, so the target isn't backed up through the link |
 | Named pipes, sockets and device files | Skipped, and listed as skipped |
