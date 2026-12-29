@@ -24,7 +24,7 @@ pub enum Op {
 	Write,
 	/// Writing file data that was then replaced by a link
 	Waste,
-	/// `syncfs` before and after completing the set
+	/// Flushing to disk before and after completing the set
 	FinalSync,
 	/// Finding and deleting old sets
 	AutoDelete,
