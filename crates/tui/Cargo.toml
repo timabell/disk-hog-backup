@@ -12,7 +12,7 @@ disk-hog-backup-core.workspace = true
 disk-hog-backup.workspace = true
 bytesize.workspace = true
 clap.workspace = true
-ratatui.workspace = true
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 
 [dev-dependencies]
 assert_cmd.workspace = true
