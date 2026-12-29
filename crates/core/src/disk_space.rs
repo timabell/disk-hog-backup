@@ -67,12 +67,14 @@ fn find_disk_for_path<'a>(disks: impl Iterator<Item = &'a Disk>, path: &Path) ->
 
 /// Get disk space information for a given path
 ///
-/// This function uses the sysinfo crate to query disk space in a cross-platform way.
-/// It finds the disk that contains the given path by matching mount points, using the
-/// longest matching prefix to handle nested mounts correctly.
+/// On Unix this uses the sysinfo crate, finding the disk that contains the
+/// path by matching mount points, using the longest matching prefix to
+/// handle nested mounts correctly. On Windows it asks the system about the
+/// path itself, which also works for network shares, which aren't mounted
+/// volumes.
 ///
 /// # Arguments
-/// * `path` - The path to query disk space for (can be a file or directory)
+/// * `path` - The path to query disk space for (a directory)
 ///
 /// # Returns
 /// * `Ok(DiskSpace)` - Disk space information for the filesystem containing the path
@@ -87,10 +89,36 @@ fn find_disk_for_path<'a>(disks: impl Iterator<Item = &'a Disk>, path: &Path) ->
 /// println!("Available: {} bytes", space.available);
 /// # Ok::<(), std::io::Error>(())
 /// ```
+#[cfg(not(windows))]
 pub fn get_disk_space(path: &Path) -> io::Result<DiskSpace> {
 	with_disk_for_path(path, |disk| {
 		DiskSpace::new(disk.total_space(), disk.available_space())
 	})
+}
+
+#[cfg(windows)]
+pub fn get_disk_space(path: &Path) -> io::Result<DiskSpace> {
+	use std::os::windows::ffi::OsStrExt;
+	use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+	let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+	// Available to this user, so quotas are allowed for
+	let mut available = 0u64;
+	let mut total = 0u64;
+	// SAFETY: a NUL-terminated wide string, and pointers to two u64s; the
+	// third figure (free to everyone) isn't wanted, so is null
+	let ok = unsafe {
+		GetDiskFreeSpaceExW(
+			wide.as_ptr(),
+			&mut available,
+			&mut total,
+			std::ptr::null_mut(),
+		)
+	};
+	if ok == 0 {
+		return Err(io::Error::last_os_error());
+	}
+	Ok(DiskSpace::new(total, available))
 }
 
 /// Details identifying which physical disk a path is on, so that backup
@@ -127,7 +155,7 @@ fn with_disk_for_path<T>(path: &Path, f: impl FnOnce(&Disk) -> T) -> io::Result<
 		.map_err(|e| io::Error::other(format!("Failed to list disks: {e:?}")))?;
 
 	// Canonicalize the path to resolve symlinks and make it absolute
-	let canonical_path = path.canonicalize()?;
+	let canonical_path = without_verbatim_prefix(path.canonicalize()?);
 
 	let disk = find_disk_for_path(disks.iter(), &canonical_path).ok_or_else(|| {
 		io::Error::new(
@@ -137,6 +165,24 @@ fn with_disk_for_path<T>(path: &Path, f: impl FnOnce(&Disk) -> T) -> io::Result<
 	})?;
 
 	Ok(f(disk))
+}
+
+/// On Windows, `canonicalize` gives `\\?\C:\...`, which doesn't start with
+/// the `C:\` that disks are mounted at: make it `C:\...`
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+	use std::path::{Component, Prefix};
+	let mut components = path.components();
+	match components.next() {
+		Some(Component::Prefix(prefix)) => match prefix.kind() {
+			Prefix::VerbatimDisk(letter) => {
+				let mut plain = PathBuf::from(format!("{}:\\", letter as char));
+				plain.extend(components.filter(|c| !matches!(c, Component::RootDir)));
+				plain
+			}
+			_ => path,
+		},
+		_ => path,
+	}
 }
 
 /// Find the name of the symlink in `alias_dir` (e.g. /dev/disk/by-uuid) that
@@ -179,6 +225,19 @@ fn unescape_udev_name(name: &str) -> String {
 mod tests {
 	use super::*;
 	use std::env;
+
+	#[cfg(windows)]
+	#[test]
+	fn verbatim_paths_are_matched_to_their_drive() {
+		assert_eq!(
+			without_verbatim_prefix(PathBuf::from(r"\\?\C:\Users\me\backups")),
+			PathBuf::from(r"C:\Users\me\backups")
+		);
+		assert_eq!(
+			without_verbatim_prefix(PathBuf::from(r"\\?\D:\")),
+			PathBuf::from(r"D:\")
+		);
+	}
 
 	#[test]
 	fn test_get_disk_space_current_dir() -> io::Result<()> {
