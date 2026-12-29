@@ -226,6 +226,7 @@ pub fn copy_file(
 				SameMetadata::IfLinkedInThisRun => {
 					context.this_run.get(&hash).is_some_and(|earlier| {
 						same_inode(
+							&target.path,
 							&target_metadata,
 							&current_backup_set.join(earlier),
 							counters,

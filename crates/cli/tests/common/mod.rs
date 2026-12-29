@@ -9,11 +9,10 @@ use std::io;
 use std::path::Path;
 use std::time;
 
-#[cfg(unix)]
-pub fn get_inode(path: &Path) -> io::Result<u64> {
-	use std::os::unix::fs::MetadataExt;
-	let metadata = fs::metadata(path)?;
-	Ok(metadata.ino())
+/// Which file on disk `path` is: two paths with equal identities are hard
+/// links to the same file (the same inode on Unix, file index on Windows)
+pub fn file_identity(path: &Path) -> io::Result<same_file::Handle> {
+	same_file::Handle::from_path(path)
 }
 
 pub fn disk_hog_backup_cmd() -> Command {

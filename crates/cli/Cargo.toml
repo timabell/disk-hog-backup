@@ -28,4 +28,5 @@ libc.workspace = true
 assert_cmd.workspace = true
 rand.workspace = true
 regex = "1"
+same-file = "1.0.6"
 sysinfo.workspace = true
