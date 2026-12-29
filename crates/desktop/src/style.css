@@ -1,0 +1,158 @@
+:root {
+	color-scheme: light dark;
+	--accent: #2f6fdf;
+	--bad: #c0392b;
+	--good: #2e8b57;
+	--muted: #888;
+	font-family: system-ui, sans-serif;
+	font-size: 15px;
+}
+
+body {
+	margin: 0;
+}
+
+main {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	height: 100vh;
+	box-sizing: border-box;
+	padding: 1rem 1.25rem;
+}
+
+header {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+}
+
+h1 {
+	font-size: 1.3rem;
+	margin: 0;
+}
+
+h2 {
+	font-size: 1.05rem;
+	margin: 0 0 0.5rem;
+}
+
+.version {
+	color: var(--muted);
+}
+
+.setup {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+}
+
+.folder {
+	display: grid;
+	grid-template-columns: 5rem 1fr auto;
+	gap: 0.5rem;
+	align-items: center;
+}
+
+.folder input {
+	font: inherit;
+	padding: 0.3rem 0.4rem;
+}
+
+.options {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin-left: 5.5rem;
+}
+
+.toggle {
+	display: flex;
+	gap: 0.4rem;
+	align-items: center;
+}
+
+.actions {
+	margin-left: 5.5rem;
+}
+
+button {
+	font: inherit;
+	padding: 0.3rem 0.8rem;
+}
+
+button.start,
+button.stop {
+	padding: 0.45rem 1.4rem;
+	font-weight: 600;
+}
+
+button.start:not(:disabled) {
+	background: var(--accent);
+	color: white;
+	border: 1px solid var(--accent);
+	border-radius: 4px;
+}
+
+.progress progress {
+	width: 100%;
+	height: 1rem;
+}
+
+.progress p {
+	margin: 0.3rem 0 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.progress .current {
+	color: var(--muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	direction: rtl;
+	text-align: left;
+}
+
+.outcome {
+	border-left: 4px solid var(--muted);
+	padding-left: 0.75rem;
+}
+
+.outcome.done {
+	border-color: var(--good);
+}
+
+.outcome.failed {
+	border-color: var(--bad);
+}
+
+.outcome p {
+	margin: 0.25rem 0;
+}
+
+.outcome pre {
+	max-height: 16rem;
+	overflow: auto;
+}
+
+.log {
+	flex: 1;
+	min-height: 6rem;
+	display: flex;
+	flex-direction: column;
+}
+
+.log .scroll {
+	flex: 1;
+	overflow: auto;
+	display: flex;
+	flex-direction: column-reverse;
+	border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+	border-radius: 4px;
+}
+
+.log pre {
+	margin: 0;
+	padding: 0.5rem;
+	font-size: 0.85rem;
+}

@@ -11,6 +11,7 @@ cargo test <test_name>   # Run a single test
 ./lint.sh                # Run all linting (fmt, clippy, license check, yamllint)
 cargo run --bin disk-hog-backup -- --source <dir> --destination <dir>      # Run the plain CLI
 cargo run -- --source <dir> --destination <dir>                          # Run the TUI (the default)
+cargo run -p disk-hog-backup-desktop                                        # Run the desktop app (needs the webview libraries, below)
 ```
 
 ## Architecture Overview
@@ -24,6 +25,7 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
 - `crates/core/` (`disk-hog-backup-core`) - The backup engine. Never prints or reads input: `backup()` takes a `Frontend` and a `Cancel`, sends `Event`s to the frontend, and returns a `BackupResult` or a typed `BackupError`. No terminal or UI dependencies.
 - `crates/cli/` (`disk-hog-backup`) - The plain CLI binary, and a library the TUI shares: the options (`args.rs`), plain log lines and a progress line (`plain.rs`), and running a backup with Ctrl-C handling, the summary and the exit status (`run.rs`). No ratatui. The end-to-end tests are here.
 - `crates/tui/` (`disk-hog-backup-tui`) - The terminal dashboard binary: the CLI's options plus `--dashboard-window`. Falls back to the plain lines when stdout and stderr aren't both terminals.
+- `crates/desktop/` (`disk-hog-backup-desktop`) - The desktop app, in Dioxus (webview). `run.rs` runs `backup()` on a thread with a `Frontend` that batches the log lines and progress into an `Update` per redraw; `model.rs` is the window's state and how updates change it; `ui.rs` is the components. Not in `default-members`, because it needs the system webview (webkit2gtk on Linux) and can't build for musl: build and test it with `-p disk-hog-backup-desktop`. Its tests run real backups through the frontend and render components with `dioxus-ssr`, without a window.
 
 ### Module Structure (core)
 
@@ -71,7 +73,7 @@ Every disk call, read, write and hash is timed into `crates/core/src/report/coun
 
 ## Testing Approach
 
-Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `crates/cli/tests/*.rs`, with shared helpers in `crates/cli/tests/common/mod.rs`; the TUI has a few of its own in `crates/tui/tests/`.
+Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `crates/cli/tests/*.rs`, with shared helpers in `crates/cli/tests/common/mod.rs`; the TUI and desktop app have a few of their own in `crates/tui/tests/` and `crates/desktop/tests/`.
 
 For background on this testing philosophy, see: https://0x5.uk/2024/03/27/why-do-automated-tests-matter/
 

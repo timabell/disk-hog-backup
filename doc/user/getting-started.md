@@ -4,14 +4,14 @@
 
 ### Release binary
 
-The [releases page](https://github.com/timabell/disk-hog-backup/releases) has an archive of the two commands for each platform:
+The [releases page](https://github.com/timabell/disk-hog-backup/releases) has, for each platform, an archive of the two commands and an archive of the desktop app:
 
-| Platform | Archive |
-|---|---|
-| Linux (x86_64) | `disk-hog-backup-linux-x86_64.tar.gz` |
-| Windows (x86_64) | `disk-hog-backup-windows-x86_64.zip` |
-| macOS (Apple Silicon) | `disk-hog-backup-macos-aarch64.tar.gz` |
-| macOS (Intel) | `disk-hog-backup-macos-x86_64.tar.gz` |
+| Platform | Commands | Desktop app |
+|---|---|---|
+| Linux (x86_64) | `disk-hog-backup-linux-x86_64.tar.gz` | `disk-hog-backup-desktop-linux-x86_64.tar.gz` |
+| Windows (x86_64) | `disk-hog-backup-windows-x86_64.zip` | `disk-hog-backup-desktop-windows-x86_64.zip` |
+| macOS (Apple Silicon) | `disk-hog-backup-macos-aarch64.tar.gz` | `disk-hog-backup-desktop-macos-aarch64.tar.gz` |
+| macOS (Intel) | `disk-hog-backup-macos-x86_64.tar.gz` | `disk-hog-backup-desktop-macos-x86_64.tar.gz` |
 
 Unpack it and put the programs on your `PATH`, for example on Linux or macOS:
 
@@ -43,16 +43,18 @@ inputs.disk-hog-backup.url = "github:timabell/disk-hog-backup/nix";
 
 ### From source
 
-With a Rust toolchain installed: `cargo install --git https://github.com/timabell/disk-hog-backup disk-hog-backup disk-hog-backup-tui` (or just one of them). See the [developer docs](../dev/development.md).
+With a Rust toolchain installed: `cargo install --git https://github.com/timabell/disk-hog-backup disk-hog-backup disk-hog-backup-tui` (or just one of them). The desktop app needs the system webview's libraries to build (see the [developer docs](../dev/development.md#the-desktop-app)), then `cargo install --git https://github.com/timabell/disk-hog-backup disk-hog-backup-desktop`.
 
-### Two commands
+### Three ways to run it
 
-There are two commands, which back up in exactly the same way and take the same options:
+They all back up in exactly the same way. The two commands take the same options:
 
 - **`disk-hog-backup`** prints a plain log, a line per file, with a one-line progress display under it in a terminal. Use it from scripts, cron and timers, or if you prefer it.
 - **`disk-hog-backup-tui`** shows a [live dashboard](output.md#the-live-dashboard) of the run in the terminal, under the log. Without a terminal it prints the same plain log as `disk-hog-backup`.
 
-The release archive has both. The examples here use `disk-hog-backup`; use `disk-hog-backup-tui` for the dashboard.
+- **`disk-hog-backup-desktop`** is a desktop app. Choose the folder to back up and the backup disk's folder (type them, or pick them with "Choose…"), tick any options, and press "Back up". It shows the progress and the log, and "Stop" stops after the file it's on, like Ctrl-C. It has the options most often wanted (`--auto-delete`, `--no-size-check` and `--full-hash`); the others keep their defaults. It needs the system's webview (WebKitGTK on Linux; Windows and macOS have theirs built in), and takes no command-line options.
+
+The two commands are in one release archive, and the desktop app is in another. The examples here use `disk-hog-backup`; use `disk-hog-backup-tui` for the dashboard.
 
 ### Platforms
 

@@ -14,6 +14,14 @@ allow = [
     "CC0-1.0",       # https://www.gnu.org/licenses/license-list.html#CC0
     "Unicode-3.0",   # unicode-ident: https://www.gnu.org/licenses/license-list.html#Unicodev3
     "Zlib",          # foldhash, for ratatui: https://www.gnu.org/licenses/license-list.html#ZLib
+    # The desktop app's dependencies (Dioxus, its webview and the image crate):
+    "BSD-2-Clause",  # rav1e etc., the FSF's FreeBSD licence: https://www.gnu.org/licenses/license-list.html#FreeBSD
+    "MPL-2.0",       # cssparser etc., via section 3.3: https://www.gnu.org/licenses/license-list.html#MPL-2.0
+    "NCSA",          # libfuzzer-sys: https://www.gnu.org/licenses/license-list.html#NCSA
+    # target-lexicon. Apache-2.0 plus an exception that only grants extra
+    # permissions; the FSF doesn't list the exception itself:
+    # https://spdx.org/licenses/LLVM-exception.html
+    "Apache-2.0 WITH LLVM-exception",
 ]
 
 # Ensure every crate has a valid license file

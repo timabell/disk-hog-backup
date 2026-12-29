@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/cli", "crates/tui"]
+members = ["crates/core", "crates/cli", "crates/tui", "crates/desktop"]
+# The desktop app needs a webview (webkit2gtk on Linux) and can't be built
+# for musl, so plain `cargo build` and `cargo test` leave it out. Build it
+# with `-p disk-hog-backup-desktop` or `--workspace`.
+default-members = ["crates/core", "crates/cli", "crates/tui"]
 
 [workspace.package]
 # Set from the release tag by CI

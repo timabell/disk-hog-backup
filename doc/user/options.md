@@ -5,7 +5,7 @@ disk-hog-backup     --source <SOURCE> --destination <DESTINATION> [OPTIONS]
 disk-hog-backup-tui --source <SOURCE> --destination <DESTINATION> [OPTIONS]
 ```
 
-Both commands take every option here, except the dashboard's, which only `disk-hog-backup-tui` has.
+Both commands take every option here, except the dashboard's, which only `disk-hog-backup-tui` has. The desktop app, `disk-hog-backup-desktop`, has tick boxes for `--auto-delete`, `--no-size-check` and `--full-hash`, and uses the defaults for the rest.
 
 Sizes can be given as plain bytes or with a unit, such as `64MiB`, `1GiB` or `500MB`.
 

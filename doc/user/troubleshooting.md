@@ -82,3 +82,9 @@ The dashboard is `disk-hog-backup-tui`'s, and is only drawn when both stdout and
 ## Ctrl-C didn't stop it straight away
 
 The first Ctrl-C stops the backup once the file it's on is done, which for a very large file can take a while. Press Ctrl-C again to stop at once. Either way the unfinished set is left as a `wip_` folder.
+
+## The desktop app won't start
+
+`disk-hog-backup-desktop` draws its window with the system's webview. On Linux that's WebKitGTK: if it says a library such as `libwebkit2gtk-4.1.so.0` or `libxdo.so.3` can't be found, install them (on Debian and Ubuntu, `sudo apt-get install libwebkit2gtk-4.1-0 libxdo3`). On Windows it's WebView2, which comes with Windows 10 and 11; if it's missing, install the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/). macOS has its own built in. The two commands, `disk-hog-backup` and `disk-hog-backup-tui`, don't need any of them.
+
+The "Back up" button stays greyed out until both folders are full paths (starting with `/` on Linux and macOS, or a drive letter such as `D:\` on Windows), as a relative path would depend on where the app was started from.

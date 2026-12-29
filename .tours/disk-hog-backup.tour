@@ -1,12 +1,12 @@
 {
 	"$schema": "https://aka.ms/codetour-schema",
 	"title": "A tour of disk-hog-backup",
-	"description": "How it backs a folder up as plain, hardlinked folders: the engine, the sets on disk, copying each file, measuring the run, the two frontends, and building on every platform.",
+	"description": "How it backs a folder up as plain, hardlinked folders: the engine, the sets on disk, copying each file, measuring the run, the three frontends, and building on every platform.",
 	"isPrimary": true,
 	"steps": [
 		{
 			"title": "Welcome",
-			"description": "# A tour of disk-hog-backup\n\ndisk-hog-backup backs a folder up to an external disk, and keeps as many past backups on it as will fit.\n\nWhat makes it different is what it **doesn't** do:\n\n- **No special format.** Every backup is a plain folder of plain files. You can browse it, search it and copy things back with any file manager, on any computer, with or without this program.\n- **No full vs. incremental.** Every backup (\"set\") is complete. Files that haven't changed are *hardlinks* to the copy in an earlier set, so an unchanged file takes no extra space, however many sets have it.\n- **No guessing about integrity.** Every set has an MD5 list beside it, in the format the standard `md5sum` tool reads, so you can check a backup without this program.\n\nThis tour follows the code from the moment you run it to the finished set, then looks at how a run is measured, how it's shown (two different frontends share one engine), and how it's built and tested on Linux, Windows and macOS.\n\nIt's for anyone curious: you don't need to know Rust to follow the explanations, though the code is there if you do. The user guide, [doc/user/](doc/user/README.md), explains the behaviour without the code."
+			"description": "# A tour of disk-hog-backup\n\ndisk-hog-backup backs a folder up to an external disk, and keeps as many past backups on it as will fit.\n\nWhat makes it different is what it **doesn't** do:\n\n- **No special format.** Every backup is a plain folder of plain files. You can browse it, search it and copy things back with any file manager, on any computer, with or without this program.\n- **No full vs. incremental.** Every backup (\"set\") is complete. Files that haven't changed are *hardlinks* to the copy in an earlier set, so an unchanged file takes no extra space, however many sets have it.\n- **No guessing about integrity.** Every set has an MD5 list beside it, in the format the standard `md5sum` tool reads, so you can check a backup without this program.\n\nThis tour follows the code from the moment you run it to the finished set, then looks at how a run is measured, how it's shown (three different frontends share one engine), and how it's built and tested on Linux, Windows and macOS.\n\nIt's for anyone curious: you don't need to know Rust to follow the explanations, though the code is there if you do. The user guide, [doc/user/](doc/user/README.md), explains the behaviour without the code."
 		},
 		{
 			"file": "README.md",
@@ -17,8 +17,14 @@
 		{
 			"file": "Cargo.toml",
 			"line": 1,
-			"title": "Three crates",
-			"description": "The project is a Cargo workspace of three crates:\n\n| Crate | What it is |\n|---|---|\n| `crates/core` (`disk-hog-backup-core`) | The **engine**. It never prints, reads input or knows about terminals or windows. |\n| `crates/cli` (`disk-hog-backup`) | The **plain command**: one log line per file and a progress line. Also the shared parts of the command-line frontends. |\n| `crates/tui` (`disk-hog-backup-tui`) | The **terminal dashboard**: the same command with a live dashboard drawn with ratatui. |\n\nThe split exists so that the engine can be driven by any user interface. The CLI has no dashboard code in it at all, and a graphical app would be just another frontend.\n\nOnly dependencies used by more than one crate are listed in the workspace; each crate's own are in its manifest."
+			"title": "Four crates",
+			"description": "The project is a Cargo workspace of four crates:\n\n| Crate | What it is |\n|---|---|\n| `crates/core` (`disk-hog-backup-core`) | The **engine**. It never prints, reads input or knows about terminals or windows. |\n| `crates/cli` (`disk-hog-backup`) | The **plain command**: one log line per file and a progress line. Also the shared parts of the command-line frontends. |\n| `crates/tui` (`disk-hog-backup-tui`) | The **terminal dashboard**: the same command with a live dashboard drawn with ratatui. |\n| `crates/desktop` (`disk-hog-backup-desktop`) | The **desktop app**, built with Dioxus and drawn in the system's webview. |\n\nThe split exists so that the engine can be driven by any user interface. The CLI has no dashboard code in it at all, and the desktop app is just another frontend."
+		},
+		{
+			"file": "Cargo.toml",
+			"line": 7,
+			"title": "Why the desktop app is left out by default",
+			"description": "`cargo build` and `cargo test` build the `default-members`, which leaves the desktop app out.\n\nOn Linux the desktop app needs the system's webview libraries (WebKitGTK) to build, and the Linux release of the commands is a statically linked musl binary, which can't use them. Leaving it out keeps the everyday build free of GUI dependencies. Build it with `-p disk-hog-backup-desktop`.\n\nOnly dependencies used by more than one crate are listed in the workspace; each crate's own are in its manifest."
 		},
 		{
 			"file": "crates/cli/src/main.rs",
@@ -30,7 +36,7 @@
 			"file": "crates/cli/src/args.rs",
 			"line": 8,
 			"title": "The options",
-			"description": "The command-line options, declared once with clap and flattened into both commands. Each has its help text right here, and [options.md](doc/user/options.md) in the user guide explains them at length.\n\n`options()` turns them into the engine's `BackupOptions`. The engine never sees the command line, so a graphical app could fill the same struct from tick boxes instead."
+			"description": "The command-line options, declared once with clap and flattened into both commands. Each has its help text right here, and [options.md](doc/user/options.md) in the user guide explains them at length.\n\n`options()` turns them into the engine's `BackupOptions`. The engine never sees the command line, so the desktop app can fill the same struct from tick boxes instead."
 		},
 		{
 			"file": "crates/cli/src/run.rs",
@@ -72,7 +78,7 @@
 			"file": "crates/core/src/events.rs",
 			"line": 56,
 			"title": "What the engine reports",
-			"description": "The engine never prints. Instead it reports what happens as `Event`s: the disk's space, the sets found, each file backed up, warnings, and each step of finishing the set.\n\nEach frontend decides how to show them. The plain command prints a line per event, and the dashboard scrolls them above its panels."
+			"description": "The engine never prints. Instead it reports what happens as `Event`s: the disk's space, the sets found, each file backed up, warnings, and each step of finishing the set.\n\nEach frontend decides how to show them. The plain command prints a line per event, the dashboard scrolls them above its panels, and the desktop app shows them in a log pane."
 		},
 		{
 			"file": "crates/core/src/events.rs",
@@ -90,7 +96,7 @@
 			"file": "crates/core/src/cancel.rs",
 			"line": 13,
 			"title": "Stopping",
-			"description": "`Cancel` is a shared flag. The Ctrl-C handler sets it, and the engine checks it between files. The engine then returns `BackupError::Cancelled`, and the `wip_` set is left on the disk, unfinished and ignored by later backups."
+			"description": "`Cancel` is a shared flag. The Ctrl-C handler or the desktop app's Stop button sets it, and the engine checks it between files. The engine then returns `BackupError::Cancelled`, and the `wip_` set is left on the disk, unfinished and ignored by later backups."
 		},
 		{
 			"file": "crates/core/src/error.rs",
@@ -228,7 +234,7 @@
 			"file": "crates/cli/src/plain.rs",
 			"line": 105,
 			"title": "Frontend 1: plain lines",
-			"description": "The plain frontend prints each event as one or more lines on stderr, and, in a terminal, keeps a progress line below them, rewritten in place.\n\nIt's ideal for cron jobs and scripts. Its output is the same whether or not anyone is watching, apart from that progress line."
+			"description": "The plain frontend prints each event as one or more lines on stderr, and, in a terminal, keeps a progress line below them, rewritten in place.\n\nIt's ideal for cron jobs and scripts. Its output is the same whether or not anyone is watching, apart from that progress line. The desktop app reuses these formatting functions, so its log reads the same."
 		},
 		{
 			"file": "crates/tui/src/main.rs",
@@ -241,6 +247,24 @@
 			"line": 87,
 			"title": "Drawing the dashboard",
 			"description": "The dashboard is drawn **inline**, as a fixed-height area at the bottom of the terminal. The log scrolls above it into the normal scrollback, so nothing is lost when the run ends.\n\nDrawing is a pure function of a `View`, a plain struct of numbers sampled from the counters. That means the layout can be tested with made-up figures, without a terminal or a backup ([ADR-007](doc/adr/0007-live-dashboard.md))."
+		},
+		{
+			"file": "crates/desktop/src/run.rs",
+			"line": 129,
+			"title": "Frontend 3: the desktop app",
+			"description": "The desktop app runs `backup()` on a thread of its own and implements the same `Frontend` trait.\n\nA window doesn't need to redraw once per file, so log lines are collected as they come. On each redraw they're sent to the window together with the progress, as one `Update`. The last update is always how the run ended. The engine has finished with the frontend before `backup()` returns, so that \"ended\" update can't overtake the others."
+		},
+		{
+			"file": "crates/desktop/src/model.rs",
+			"line": 49,
+			"title": "The window's state",
+			"description": "What the window shows is a plain `Model`: the phase (choosing, running, stopping or ended), the last 1000 log lines, and the latest progress.\n\n`apply` is the only way it changes. That keeps the logic testable without opening a window: the tests run real backups and apply the updates exactly as the app does."
+		},
+		{
+			"file": "crates/desktop/src/ui.rs",
+			"line": 19,
+			"title": "The window",
+			"description": "The window is Dioxus components written in `rsx!`, much like React. The app holds the state, starts a run on \"Back up\", and sets the `Cancel` flag on \"Stop\".\n\nThe other components only draw what they're given, so the tests render them to HTML with `dioxus-ssr`.\n\n\"Back up\" is only enabled for absolute paths. A desktop app's working folder is wherever it was launched from, so a relative path could end up anywhere."
 		},
 		{
 			"file": "crates/core/src/disk_space.rs",
@@ -258,7 +282,7 @@
 			"file": ".github/workflows/_ci.yml",
 			"line": 65,
 			"title": "Built and tested everywhere",
-			"description": "CI builds for Linux, Windows, and macOS on both Intel and Apple Silicon, and runs the tests on each. GitHub's macOS runners are Apple Silicon, so the Intel build isn't tested on Intel.\n\nA push to `main` with a release-worthy commit (`feat:`, `fix:` and the like) makes a release automatically, with every platform's archive attached. Licences are checked with cargo-deny, and unused dependencies with cargo-machete."
+			"description": "CI builds for Linux, Windows, and macOS on both Intel and Apple Silicon, with one matrix for the commands and another for the desktop app, and runs the tests on each. GitHub's macOS runners are Apple Silicon, so the Intel builds aren't tested on Intel.\n\nA push to `main` with a release-worthy commit (`feat:`, `fix:` and the like) makes a release automatically, with every platform's archive attached. Licences are checked with cargo-deny, and unused dependencies with cargo-machete."
 		},
 		{
 			"file": "doc/adr/0006-copy-pipeline-design.md",
