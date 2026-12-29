@@ -49,17 +49,7 @@ Run it again whenever you want another backup: each run makes a new complete, br
 
 # User guide
 
-The [user guide](doc/user/README.md) covers:
-
-- [Getting started](doc/user/getting-started.md): installing, your first backup, what's on the backup disk, running it on a schedule
-- [How it works](doc/user/how-it-works.md): backup sets, hardlinks, how unchanged files are recognised, and what is and isn't backed up
-- [Metadata: the trade-off for space](doc/user/metadata-trade-off.md): why modification times and permissions in older backups can be newer than the backup, a deliberate choice of content and space over exact metadata
-- [Ignoring files](doc/user/ignoring-files.md) with `.dhbignore`
-- [Running out of space and `--auto-delete`](doc/user/space-and-auto-delete.md)
-- [Verifying and restoring](doc/user/verifying-and-restoring.md), including spotting lost or corrupted files
-- [What you see while it runs](doc/user/output.md): the dashboard, the log, and the stats file
-- [Options reference](doc/user/options.md)
-- [Troubleshooting](doc/user/troubleshooting.md)
+The [user guide](doc/user/README.md) covers everything else, from installing to restoring and troubleshooting.
 
 # Performance reports
 
