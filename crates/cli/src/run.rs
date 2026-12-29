@@ -50,12 +50,12 @@ pub const EXIT_CANCELLED: i32 = 130;
 /// terminal tidy; a second stops it at once
 fn stop_on_ctrl_c() -> Cancel {
 	let cancel = Cancel::new();
-	#[cfg(target_os = "linux")]
 	ctrl_c::install(cancel.clone());
 	cancel
 }
 
-#[cfg(target_os = "linux")]
+/// Through the C runtime's `signal`, which on Windows is called for Ctrl-C
+/// too (on a thread of its own)
 mod ctrl_c {
 	use disk_hog_backup_core::cancel::Cancel;
 	use std::sync::OnceLock;
@@ -66,22 +66,29 @@ mod ctrl_c {
 		if CANCEL.set(cancel).is_err() {
 			return;
 		}
+		install_handler();
+	}
+
+	fn install_handler() {
 		let handler: extern "C" fn(libc::c_int) = on_sigint;
 		// SAFETY: the handler only does async-signal-safe things: an atomic
-		// load and store, write(2) and _exit(2)
+		// load and store, signal(2), write(2) and _exit(2)
 		unsafe {
 			libc::signal(libc::SIGINT, handler as libc::sighandler_t);
 		}
 	}
 
 	extern "C" fn on_sigint(_: libc::c_int) {
+		// Windows resets the handler each time it's called
+		#[cfg(windows)]
+		install_handler();
 		let Some(cancel) = CANCEL.get() else { return };
 		if cancel.is_cancelled() {
 			// Show the cursor, in case the dashboard hid it
 			let show_cursor = b"\x1b[?25h\n";
 			// SAFETY: write(2) and _exit(2) are async-signal-safe
 			unsafe {
-				libc::write(2, show_cursor.as_ptr().cast(), show_cursor.len());
+				libc::write(2, show_cursor.as_ptr().cast(), show_cursor.len() as _);
 				libc::_exit(super::EXIT_CANCELLED);
 			}
 		}
