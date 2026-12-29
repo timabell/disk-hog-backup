@@ -59,6 +59,11 @@ h2 {
 	padding: 0.3rem 0.4rem;
 }
 
+.dialog-failed {
+	color: var(--bad);
+	margin: 0 0 0 5.5rem;
+}
+
 .options {
 	display: flex;
 	flex-direction: column;

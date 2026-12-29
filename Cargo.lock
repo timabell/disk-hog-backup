@@ -1379,6 +1379,8 @@ dependencies = [
  "disk-hog-backup-core",
  "futures-channel",
  "futures-util",
+ "log",
+ "pollster",
  "rfd",
  "tempfile",
 ]

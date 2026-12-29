@@ -10,6 +10,7 @@ use disk_hog_backup_core::backup::BackupOptions;
 use disk_hog_backup_core::cancel::Cancel;
 use futures_util::StreamExt;
 
+use crate::dialog::{self, Picked};
 use crate::model::{Model, Phase};
 use crate::run::{self, Ended, Progress};
 
@@ -143,11 +144,17 @@ pub fn FolderPicker(
 	// `value` on every keystroke loses keys typed between renders. A folder
 	// chosen from the dialog is put in by remounting it.
 	let mut chosen = use_signal(|| 0u32);
+	let mut failed = use_signal(|| false);
 	let browse = move |_| {
 		spawn(async move {
-			if let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await {
-				on_change.call(folder.path().display().to_string());
-				chosen += 1;
+			match dialog::pick_folder().await {
+				Picked::Folder(folder) => {
+					failed.set(false);
+					on_change.call(folder.display().to_string());
+					chosen += 1;
+				}
+				Picked::Cancelled => failed.set(false),
+				Picked::Failed => failed.set(true),
 			}
 		});
 	};
@@ -163,6 +170,20 @@ pub fn FolderPicker(
 				oninput: move |event| on_change.call(event.value()),
 			}
 			button { disabled, onclick: browse, "Choose…" }
+		}
+		if failed() {
+			DialogFailed {}
+		}
+	}
+}
+
+/// Shown under a folder when its dialog couldn't be opened
+#[component]
+pub fn DialogFailed() -> Element {
+	rsx! {
+		p { class: "dialog-failed",
+			"Couldn't open the folder chooser, so type the folder's path instead. "
+			"On Linux it needs the desktop portal (xdg-desktop-portal) or zenity."
 		}
 	}
 }

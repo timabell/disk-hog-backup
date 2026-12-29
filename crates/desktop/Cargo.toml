@@ -14,8 +14,10 @@ disk-hog-backup.workspace = true
 dioxus = { version = "0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "launch", "desktop"] }
 futures-channel = "0.3.34"
 futures-util = "0.3.34"
+log = "0.4.35"
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 
 [dev-dependencies]
 dioxus-ssr = "0.7.10"
+pollster = "0.4.0"
 tempfile.workspace = true
