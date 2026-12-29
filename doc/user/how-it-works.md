@@ -12,7 +12,7 @@ The backup disk needs a filesystem with hardlinks, such as ext4, btrfs or XFS on
 
 For each file in the source, in this order:
 
-1. **Unchanged?** If an earlier set has a copy at the same path with the same size and modification time, the file is linked to it without being read. That's what makes later backups fast. Trusting the modification time is a deliberate choice, explained in [ADR-008](../adr/0008-trust-size-and-mtime.md); `--full-hash` turns it off.
+1. **Unchanged?** If an earlier set has a copy at the same path with the same size and modification time, the file is linked to it without being read. That's what makes later backups fast. Trusting the modification time is a deliberate choice, explained in [ADR-008](../adr/0008-trust-size-and-mtime.md); `--full-hash` turns it off, and [checking the source against a backup](verifying-and-restoring.md#checking-the-source-against-a-backup) finds any file it missed.
 2. **Otherwise the file is read and hashed** (MD5).
 3. **Is the content already backed up?** The hash is looked up in every earlier set's MD5 list, and among files already backed up in this run. If it's found, the file is linked to that copy. This catches:
    - a file that was **touched**: saved again unchanged, or given a new modification time;
