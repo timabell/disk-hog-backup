@@ -412,6 +412,8 @@ mod tests {
 		);
 	}
 
+	// Windows filenames can't hold newlines, and a backslash separates folders
+	#[cfg(unix)]
 	#[test]
 	fn test_special_characters_in_filenames() {
 		let temp_dir = tempdir().unwrap();

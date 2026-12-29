@@ -2,9 +2,10 @@
 
 mod common;
 
+#[cfg(unix)]
+use common::{RestorePermissions, running_as_root};
 use common::{
-	RestorePermissions, create_test_file, create_tmp_folder, disk_hog_backup_cmd, get_backup_sets,
-	run_backup_at, running_as_root,
+	create_test_file, create_tmp_folder, disk_hog_backup_cmd, get_backup_sets, run_backup_at,
 };
 use std::fs;
 use std::io;
@@ -384,11 +385,7 @@ fn test_backup_with_windows_symlinks() -> io::Result<()> {
 	// Create a symlink to a directory
 	let target_dir = Path::new(&source).join("target_dir");
 	fs::create_dir(&target_dir)?;
-	create_test_file(
-		&target_dir.to_str().unwrap(),
-		"target.txt",
-		"target content",
-	)?;
+	create_test_file(target_dir.to_str().unwrap(), "target.txt", "target content")?;
 
 	let dir_symlink_path = Path::new(&source).join("link_to_dir");
 	std::os::windows::fs::symlink_dir(&target_dir, &dir_symlink_path)?;
@@ -554,6 +551,8 @@ fn test_backup_skips_special_files() -> io::Result<()> {
 	Ok(())
 }
 
+// Making symlinks on Windows needs Developer Mode or an administrator
+#[cfg(unix)]
 #[test]
 fn test_backup_with_directory_symlink_loop() -> io::Result<()> {
 	// This test verifies that the backup doesn't infinite loop when
