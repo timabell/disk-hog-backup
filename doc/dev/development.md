@@ -11,6 +11,8 @@ cargo run --bin disk-hog-backup -- --source <dir> --destination <dir>      # Run
 cargo run -- --source <dir> --destination <dir>                          # Run the TUI (the default)
 ```
 
+With Nix, `shell.nix` has the lint tools `./lint.sh` and CI use (cargo-deny, cargo-machete and yamllint). With [direnv](https://direnv.net/), `.envrc` loads it whenever you `cd` into the repo: run `direnv allow` once to trust it. Without direnv, run `nix-shell`. Rust itself comes from rustup at the version in `.tool-versions`.
+
 ## Testing Approach
 
 Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `crates/cli/tests/*.rs`, with shared helpers in `crates/cli/tests/common/mod.rs`; the TUI has a few of its own in `crates/tui/tests/`.
