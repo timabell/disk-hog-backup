@@ -11,6 +11,36 @@
 //! Linux only, using `sync_file_range`. It's "not suitable for data
 //! integrity operations", which is fine here: it's only for pacing and honest
 //! rates, and the `syncfs` at the end of the set makes it durable.
+//!
+//! # Why it's here, and when to consider removing it
+//!
+//! It isn't needed for safety: a set only gets its final name after a
+//! `syncfs` before and after the rename, whether or not this ran. It buys:
+//!
+//! - **Honest progress.** Without it the copy runs at memory speed until
+//!   unwritten data reaches the kernel's limit (`dirty_ratio`, often about
+//!   20% of memory), then slows suddenly, so the rate and ETA are wrong for
+//!   the first several GB.
+//! - **No long pause at the end.** Unwritten data doesn't pile up, so the
+//!   final "Flushing writes to the backup disk…" step is short.
+//!
+//! Not `fsync` or `fdatasync`, because they wait for the disk. With one
+//! copy thread, nothing is read or hashed while they wait, and they also
+//! write metadata and flush the drive's cache, which is slow when repeated
+//! across many files. `SYNC_FILE_RANGE_WRITE` starts the write-out and
+//! returns, so the disk writes while the next range is read and hashed
+//! (ADR-006, Flushing).
+//!
+//! Without it, Linux still starts writing on its own once unwritten data
+//! reaches `dirty_background_ratio` (about 10% of memory), so backups work
+//! just as well, only with over-optimistic progress early on and a longer
+//! final flush. The benefit was reasoned rather than measured.
+//!
+//! It costs the crate's only `unsafe` call, its `libc` dependency, this
+//! file and `--flush-interval`. Consider removing it if design reports
+//! from real runs with `--flush-interval 0` show rates no less honest and a
+//! final sync no longer than with the default, or if it's ever found to
+//! slow backups down.
 
 use std::fs::File;
 use std::io;
