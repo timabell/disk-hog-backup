@@ -1,6 +1,7 @@
 //! Finding the backup sets in the backup folder
 
 use super::BACKUP_SET_PREFIX;
+use crate::error::BackupError;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,14 +37,9 @@ pub fn list_backup_sets(dest: &Path) -> io::Result<Vec<BackupSetInfo>> {
 		if !name.starts_with(BACKUP_SET_PREFIX) {
 			continue;
 		}
-		let created = parse_set_name_time(&name).map_err(|e| {
-			io::Error::new(
-				e.kind(),
-				format!(
-					"{e}, in {}. Rename it to its date, or move it out of the backup folder.",
-					dest.display()
-				),
-			)
+		let created = parse_set_name_time(&name).ok_or_else(|| BackupError::SetNameNotADate {
+			name: name.clone(),
+			backup_root: dest.to_path_buf(),
 		})?;
 
 		// Calculate size - will be implemented properly later
@@ -67,19 +63,10 @@ pub fn list_backup_sets(dest: &Path) -> io::Result<Vec<BackupSetInfo>> {
 /// Filesystem timestamps of set folders are never used: some filesystems
 /// don't record creation times, and copying sets to another disk resets
 /// them, which made every set look the same age and none deletable (#105).
-pub(crate) fn parse_set_name_time(name: &str) -> io::Result<SystemTime> {
-	let invalid = || {
-		io::Error::new(
-			io::ErrorKind::InvalidData,
-			format!(
-				"'{name}' is not a valid backup set name (expected {BACKUP_SET_PREFIX}YYYYMMDD-HHMMSS)"
-			),
-		)
-	};
-	let timestamp = name.strip_prefix(BACKUP_SET_PREFIX).ok_or_else(invalid)?;
-	let time =
-		chrono::NaiveDateTime::parse_from_str(timestamp, "%Y%m%d-%H%M%S").map_err(|_| invalid())?;
-	Ok(time.and_utc().into())
+pub(crate) fn parse_set_name_time(name: &str) -> Option<SystemTime> {
+	let timestamp = name.strip_prefix(BACKUP_SET_PREFIX)?;
+	let time = chrono::NaiveDateTime::parse_from_str(timestamp, "%Y%m%d-%H%M%S").ok()?;
+	Some(time.and_utc().into())
 }
 
 #[cfg(test)]
@@ -93,8 +80,8 @@ mod tests {
 			.unwrap()
 			.into();
 		assert_eq!(time, expected);
-		assert!(parse_set_name_time("dhb-set-garbage").is_err());
-		assert!(parse_set_name_time("wip_dhb-set-20251108-220000").is_err());
+		assert!(parse_set_name_time("dhb-set-garbage").is_none());
+		assert!(parse_set_name_time("wip_dhb-set-20251108-220000").is_none());
 	}
 
 	#[test]

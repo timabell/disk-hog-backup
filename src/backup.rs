@@ -10,6 +10,7 @@ use crate::dhcopy::copy_folder::{self, CopyConfig};
 use crate::dhcopy::size_check::calculate_total_size;
 use crate::dhcopy::space::ensure_space;
 use crate::disk_space;
+use crate::error::BackupError;
 use crate::events::{Event, Frontend, Output};
 use crate::report::backup_stats::{BackupStats, ReportInputs};
 use crate::report::counters::Op;
@@ -105,6 +106,15 @@ pub struct BackupResult {
 /// (e.g. process killed, out of disk space) are not mistaken for complete sets,
 /// which could be a data integrity disaster.
 pub fn backup(
+	source: &str,
+	dest: &str,
+	options: &BackupOptions,
+	frontend: Box<dyn Frontend>,
+) -> Result<BackupResult, BackupError> {
+	run(source, dest, options, frontend).map_err(BackupError::from)
+}
+
+fn run(
 	source: &str,
 	dest: &str,
 	options: &BackupOptions,
