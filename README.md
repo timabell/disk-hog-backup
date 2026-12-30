@@ -174,6 +174,12 @@ By reviewing the generated list of missing hashes I can quickly spot any unexpec
 - For limited storage devices (external USB drives, etc.), use `--auto-delete` to maximize the number of backup versions that fit
 - The `--auto-delete` feature is opt-in to prevent surprise deletions - only enable it when you understand the behavior
 
+# Performance reports
+
+Each run writes a stats file next to the backup set (`dhb-set-…-stats.txt`), kept even when auto-delete removes the set. It ends with a **Design Report** section: the environment (OS, CPU, memory, each disk's storage stack), the settings, what happened to the files, where the time went, how many calls each disk got and how long they took, and a verdict on what's limiting the speed. The same report is printed at the end of the run.
+
+That section holds no file paths and no host name, so it's safe to paste into a GitHub issue. Reports from different hardware are how the copy pipeline gets tuned (see [ADR-006](doc/adr/0006-copy-pipeline-design.md)), so please share one using the [performance report template](https://github.com/timabell/disk-hog-backup/issues/new?template=performance-report.md), especially from a setup unlike an SSD backing up to a USB hard disk.
+
 # Ignoring Files
 
 Disk Hog Backup supports ignoring files and directories using `.dhbignore` files. These files work similarly to `.gitignore` files, allowing you to specify patterns for files and directories that should be excluded from the backup.

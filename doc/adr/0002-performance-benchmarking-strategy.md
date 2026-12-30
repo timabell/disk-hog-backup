@@ -1,7 +1,8 @@
 # ADR-0002: Runtime Pipeline Performance Telemetry
 
 ## Status
-Proposed
+
+Superseded by [ADR-006](0006-copy-pipeline-design.md): the pipeline stats only covered streamed copies, so they're replaced by counters for every disk call, read, write and hash, and a design report at the end of each stats file.
 
 ## Context
 

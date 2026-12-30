@@ -908,8 +908,40 @@ fn test_backup_stats_functionality() -> io::Result<()> {
 	let stats_file = Path::new(&backup_root).join(format!("{}-stats.txt", backup_set_name));
 	let stats_content = fs::read_to_string(&stats_file)?;
 
+	// The design report comes last, and depends on the machine and timings;
+	// check its deterministic parts separately
+	let (summary, design_report) = stats_content
+		.split_once("Design Report (safe to share: no paths or host name)\n")
+		.expect("Stats should end with the design report");
+	for section in [
+		"Environment:",
+		"Settings:",
+		"Time (of ",
+		"Calls:",
+		"Rates (while doing each):",
+		"Waste (written, then replaced by a link):",
+		"Verdict:",
+	] {
+		assert!(
+			design_report.contains(section),
+			"Design report should have {section}:\n{design_report}"
+		);
+	}
+	assert!(
+		design_report.contains(
+			"\nWorkload: first backup\n  file case                   files            bytes\n  unchanged                       0                0\n  new                             1               12\n"
+		),
+		"Design report should count the new file:\n{design_report}"
+	);
+	for private in [&source, &backup_root] {
+		assert!(
+			!design_report.contains(private.as_str()),
+			"Design report should hold no paths:\n{design_report}"
+		);
+	}
+
 	// Normalize timestamps and durations using regex
-	let normalized = stats_content.clone();
+	let normalized = summary.trim_end().to_string();
 
 	// Normalize version
 	let normalized = Regex::new(r"disk-hog-backup \d+\.\d+\.\d+(?:-git)?")
@@ -930,24 +962,6 @@ fn test_backup_stats_functionality() -> io::Result<()> {
 	let normalized = Regex::new(r"dhb-set-\d{8}-\d{6}")
 		.unwrap()
 		.replace_all(&normalized, "dhb-set-YYYYMMDD-HHMMSS");
-
-	// Normalize pipeline performance times (seconds with percentages)
-	let normalized = Regex::new(r"\d+\.\d+s \(\s*\d+\.\d+%\)")
-		.unwrap()
-		.replace_all(&normalized, "X.XXs ( XX.X%)");
-
-	// Normalize percentages (including 0%)
-	let normalized = Regex::new(r"\d+(?:\.\d+)?%")
-		.unwrap()
-		.replace_all(&normalized, "XX.X%");
-
-	// Normalize queue stats numbers
-	let normalized = Regex::new(r"Avg: \d+\.\d+")
-		.unwrap()
-		.replace_all(&normalized, "Avg: X.X");
-	let normalized = Regex::new(r"Peak: \d+")
-		.unwrap()
-		.replace_all(&normalized, "Peak: X");
 
 	// Normalize disk space numbers only in Disk Space section lines
 	// Match patterns like "123.4 GB", "45 MB", "6.7 KB", "89 B" or binary units like "123.4 GiB", "45 MiB", "6.7 KiB"
@@ -972,16 +986,10 @@ fn test_backup_stats_functionality() -> io::Result<()> {
 		.unwrap()
 		.replace_all(&normalized, "${1}X");
 
-	// Strip trailing whitespace and bar chart characters from each line
+	// Strip trailing whitespace from each line
 	let mut normalized = normalized
 		.lines()
-		.map(|line| {
-			// Remove bar chart characters and trailing whitespace
-			Regex::new(r"[█▓▒░\s]+$")
-				.unwrap()
-				.replace(line, "")
-				.to_string()
-		})
+		.map(|line| Regex::new(r"\s+$").unwrap().replace(line, "").to_string())
 		.collect::<Vec<_>>()
 		.join("\n");
 
@@ -1004,45 +1012,10 @@ Time:
   Duration: HH:MM:SS.mmm
 
 Backup Set Stats:
-  New:              1
-  Size changed:     0
-  Mtime changed:    0
-  Content changed:  0
   Hardlinked:       0 files, 0 B
   Hardlinked (dedup): 0 files, 0 B
   Copied:           1 files, 12 B
   Total:            1 files, 12 B
-
-I/O:
-  Source Read: 12 (12 B)
-  Target Read: 0 (0 B)
-  Target Written: 12 (12 B)
-  Hashing: 12 (12 B)
-
-Pipeline Performance:
-
-Reader Thread:
-  I/O                   X.XXs ( XX.X%)
-  Send->Writer          X.XXs ( XX.X%)
-  Send->Hasher          X.XXs ( XX.X%)
-  Throttle              X.XXs ( XX.X%)
-
-Hasher Thread:
-  Blocked (recv)        X.XXs ( XX.X%)
-  Hash (MD5)            X.XXs ( XX.X%)
-
-Writer Thread:
-  Blocked (recv)        X.XXs ( XX.X%)
-  I/O                   X.XXs ( XX.X%)
-
-Pipeline:
-  Reader I/O: XX.X%, Hasher: XX.X%, Writer I/O: XX.X%
-  Assessment: Pipeline appears well-tuned
-
-Queue Stats:
-  Writer Queue: Avg: X.X/32 (XX.X%) | Peak: X/32
-  Hasher Queue: Avg: X.X/32 (XX.X%) | Peak: X/32
-
 
 Disk Space:
   Initial:    X.X XB used of X.X XB total (X.X XB available)
@@ -1202,21 +1175,17 @@ fn test_hardlinking_optimization() -> Result<(), Box<dyn std::error::Error>> {
 
 	// Verify we got one of each type
 	println!("Stats:\n{}", stats);
-	assert!(
-		stats.contains("New:              0"),
-		"Should have 0 new files (second backup)"
+	assert_eq!(workload_count(&stats, "new"), 0, "Second backup");
+	assert_eq!(workload_count(&stats, "unchanged"), 1, "unchanged.txt");
+	assert_eq!(
+		workload_count(&stats, "touched"),
+		1,
+		"mtime_change.txt has the same content"
 	);
-	assert!(
-		stats.contains("Size changed:     1"),
-		"Should have 1 size change (size_change.txt)"
-	);
-	assert!(
-		stats.contains("Mtime changed:    2"),
-		"Should have 2 mtime changes (mtime_change.txt and content_change.txt)"
-	);
-	assert!(
-		stats.contains("Content changed:  1"),
-		"Should have 1 content change (content_change.txt)"
+	assert_eq!(
+		workload_count(&stats, "changed"),
+		2,
+		"size_change.txt and content_change.txt"
 	);
 	assert!(
 		stats.contains("Hardlinked:       2 files"),
@@ -1228,6 +1197,19 @@ fn test_hardlinking_optimization() -> Result<(), Box<dyn std::error::Error>> {
 	);
 
 	Ok(())
+}
+
+/// Files of one case in the design report's workload, from a stats file
+fn workload_count(stats: &str, case: &str) -> u64 {
+	let workload = stats
+		.split_once("\nWorkload: ")
+		.expect("Stats should have a workload")
+		.1;
+	let row = workload
+		.lines()
+		.find(|line| line.split_whitespace().next() == Some(case))
+		.unwrap_or_else(|| panic!("No {case} row in workload:\n{workload}"));
+	row.split_whitespace().nth(1).unwrap().parse().unwrap()
 }
 
 #[test]

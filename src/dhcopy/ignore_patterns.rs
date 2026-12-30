@@ -93,6 +93,7 @@ fn glob_match(pattern: &Pattern, s: &str) -> bool {
 }
 
 /// Manager for ignore patterns
+#[derive(Clone)]
 pub(crate) struct IgnoreManager {
 	pub(crate) patterns: Vec<IgnorePattern>,
 }
