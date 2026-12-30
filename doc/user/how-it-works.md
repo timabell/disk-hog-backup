@@ -74,7 +74,7 @@ Every set must have its MD5 list: if one is missing, the backup stops before it 
 While a backup runs, its set is called `wip_dhb-set-…`. Only when everything has been copied, the MD5 list saved and the data flushed to the disk is it renamed to `dhb-set-…`. So:
 
 - a set without `wip_` is always complete, even if the disk was unplugged or the machine lost power just after;
-- a `wip_` folder is a backup that didn't finish. Later backups don't link to it, and `--auto-delete` doesn't delete it. Delete it yourself once you've checked you don't need anything in it.
+- a `wip_` folder is a backup that didn't finish. Later backups don't link to it, and `--auto-delete` doesn't delete it. Its `wip_….log` beside it says how far it got and, unless it was killed or stopped with Ctrl-C, why it failed. Delete both yourself once you've checked you don't need anything in the folder.
 
 The "Flushing writes to the backup disk..." step at the end is that flush: it can take a while on a slow disk, because the OS may still be holding data it said it had written.
 

@@ -92,8 +92,15 @@ The copy never waits for the terminal except when the output can't keep up at al
 - `Flushing writes to the backup disk...`: waiting for everything to be on the disk before the set is marked complete. On a slow disk this can take a while.
 - The summary, also saved as `<set>-stats.txt` (below).
 - `Warnings (N):` with every warning from the run, if there were any.
+- `Log saved to: …`: where the [log file](#the-log-file) is.
 
-If the backup fails, the warnings from before it failed are listed, followed by `Backup failed: …` with the reason.
+If the backup fails, the warnings from before it failed are listed, followed by `Backup failed: …` with the reason and where the log is.
+
+## The log file
+
+`<set>.log`, beside each set, has every line of the log as `disk-hog-backup` prints it (without the progress line, and whichever command you ran), then the summary and the warnings. While the backup runs it's `wip_<set>.log`, and it's renamed with the set. If the backup fails, it ends with the warnings and `Backup failed: …`, and keeps its `wip_` name beside the unfinished set.
+
+It has a line for every file, so on a large source it can be hundreds of MB. `--auto-delete` keeps it when it deletes its set, like the stats file.
 
 ## The stats file
 

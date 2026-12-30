@@ -22,7 +22,7 @@ Disk Hog Backup is a backup tool written in Rust that creates backups as normal 
 A Cargo workspace. The engine knows nothing about how it's shown, so other frontends (a desktop app later) can drive it.
 
 - `crates/core/` (`disk-hog-backup-core`) - The backup engine. Never prints or reads input: `backup()` takes a `Frontend`, sends `Event`s to the frontend, and returns a `BackupResult` or a typed `BackupError`. No terminal or UI dependencies.
-- `crates/cli/` (`disk-hog-backup`) - The plain CLI binary, and a library the TUI shares: the options (`args.rs`), plain log lines and a progress line (`plain.rs`), and running a backup, the summary and the exit status (`run.rs`). No ratatui. The end-to-end tests are here.
+- `crates/cli/` (`disk-hog-backup`) - The plain CLI binary, and a library the TUI shares: the options (`args.rs`), the plain frontend: the log's lines and a progress line (`plain.rs`), and running a backup, the summary, the warnings again and the exit status (`run.rs`). No ratatui. The end-to-end tests are here.
 - `crates/tui/` (`disk-hog-backup-tui`) - The terminal dashboard binary: the CLI's options plus `--dashboard-window`. Falls back to the plain lines when stdout and stderr aren't both terminals.
 
 ### Module Structure (core)
@@ -51,6 +51,7 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `backup_stats/` - `BackupStats`, shared by the copy and output threads, and sampled by frontends for progress; `summary.rs` formats the summary saved with each set
   - `counters.rs` - Time, calls and bytes per operation, and counts per file case
   - `design_report.rs` - Formats the design report and its verdict
+  - `log.rs` - Each event as lines of text, and the `<set>.log` file the run writes them to, ending with the summary or the error and the warnings
   - `environment.rs` - OS, CPU, memory and each disk's storage stack
 - `disk_space.rs` - Disk space queries using sysinfo crate
 

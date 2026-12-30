@@ -858,6 +858,8 @@ fn test_failed_backup_lists_its_warnings_with_the_error() -> io::Result<()> {
 	// the backup fails at the end, saving the MD5 list beside the set
 	let backup_root = create_tmp_folder("backups_failed_warnings")?;
 	fs::create_dir(Path::new(&backup_root).join("wip_dhb-set-20250101-000000"))?;
+	let log = Path::new(&backup_root).join("wip_dhb-set-20250101-000000.log");
+	fs::write(&log, "")?;
 	fs::set_permissions(&backup_root, fs::Permissions::from_mode(0o555))?;
 	let _restore_root = RestorePermissions(backup_root.clone().into(), 0o755);
 
@@ -886,6 +888,18 @@ fn test_failed_backup_lists_its_warnings_with_the_error() -> io::Result<()> {
 		error.contains("Permission denied"),
 		"Should say why it failed, got:\n{}",
 		stderr
+	);
+
+	// The unfinished set's log ends the same way
+	let log = fs::read_to_string(&log)?;
+	let log_end = log
+		.split("Warnings (1):")
+		.nth(1)
+		.unwrap_or_else(|| panic!("The log should list the warning, got:\n{}", log));
+	assert!(
+		log_end.contains("Backup failed: Permission denied"),
+		"The log should end with the error, got:\n{}",
+		log
 	);
 
 	Ok(())

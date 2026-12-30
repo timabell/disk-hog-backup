@@ -4,3 +4,4 @@ pub mod backup_stats;
 pub mod counters;
 pub mod design_report;
 pub mod environment;
+pub mod log;

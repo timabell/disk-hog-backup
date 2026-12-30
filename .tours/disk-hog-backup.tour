@@ -34,9 +34,9 @@
 		},
 		{
 			"file": "crates/cli/src/run.rs",
-			"line": 21,
+			"line": 22,
 			"title": "Running a backup, from the command line",
-			"description": "This is the whole contract between a frontend and the engine:\n\n```rust\nbackup(source, destination, &options, frontend)\n    -> Result<BackupResult, BackupError>\n```\n\nThe command-line frontends then print the summary or the error, and every warning from the run again so none are lost in the scrollback. They turn the outcome into an exit status: **0** for done, **1** for failed."
+			"description": "This is the whole contract between a frontend and the engine:\n\n```rust\nbackup(source, destination, &options, frontend)\n    -> Result<BackupResult, BackupError>\n```\n\nThe command-line frontends then print the summary or the error, every warning from the run again so none are lost in the scrollback, and where the log is. They turn the outcome into an exit status: **0** for done, **1** for failed."
 		},
 		{
 			"file": "crates/tui/src/dashboard/mod.rs",
@@ -52,19 +52,19 @@
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 114,
+			"line": 125,
 			"title": "One backup run",
 			"description": "`backup` is the engine's front door.\n\nThe most important rule is in its doc comment. A new set is made under a `wip_` name and only renamed to `dhb-set-…` once it's complete. Everything else (hardlinking, auto-delete, the user) only trusts `dhb-set-` folders, so a backup that's killed, runs out of space or has its disk unplugged can never be mistaken for a good one."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 128,
+			"line": 163,
 			"title": "The steps of a run",
-			"description": "In order:\n\n1. Create the destination and check its free space.\n2. **Load every existing set's MD5 list.** This index is how files are found to link to.\n3. Name the new set from the current time (UTC).\n4. Detect the environment (OS, CPU, the disks' storage stack) for the design report.\n5. Start the output thread, which hands events to the frontend.\n6. Create the `wip_` folder and copy the source into it.\n7. Save the MD5 list, flush everything to disk, rename `wip_dhb-set-…` to `dhb-set-…`, flush again.\n8. Save the stats file beside the set."
+			"description": "In order:\n\n1. Create the destination and check its free space.\n2. **Load every existing set's MD5 list.** This index is how files are found to link to.\n3. Name the new set from the current time (UTC).\n4. Detect the environment (OS, CPU, the disks' storage stack) for the design report.\n5. Start the output thread, which hands events to the frontend.\n6. Create the `wip_` folder and copy the source into it.\n7. Save the MD5 list, flush everything to disk, rename `wip_dhb-set-…` to `dhb-set-…`, flush again.\n8. Save the stats file beside the set.\n9. Finish the log with the summary and the warnings, and give it the set's name too.\n\nThe log is created before the output thread starts as `wip_dhb-set-….log`, and every event goes to it as well as to the frontend."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 209,
+			"line": 255,
 			"title": "Finishing a set safely",
 			"description": "The order here matters.\n\nEverything is flushed to the disk *before* the rename, so a set that has its final name is known to be on the disk in full. Then the rename is flushed too.\n\nOn Linux the flush is `syncfs`, for just the backup disk. macOS has no `syncfs`, so it uses `sync`. Windows only lets an administrator flush a whole volume, so it's left to the system there, and the guide tells Windows users to eject the disk before unplugging it."
 		},
@@ -219,10 +219,16 @@
 			"description": "`BackupStats` is shared between the copy thread and the output thread: files and bytes so far, the file being worked on, the sets found and deleted, and the counters.\n\nFrontends read it to draw progress, and at the end it becomes the summary and design report saved in `dhb-set-…-stats.txt` beside the set."
 		},
 		{
+			"file": "crates/core/src/report/log.rs",
+			"line": 113,
+			"title": "The log file",
+			"description": "Every run writes its log beside its set, as `dhb-set-….log`: every event as the lines the plain command prints, then the summary or the error, and every warning again.\n\nThe lines come from `format_event` above, which both the plain command and the dashboard's scrolling log use, so all three say the same thing.\n\nIt's named `wip_dhb-set-….log` until the set is complete, so an unfinished backup's log sits beside its unfinished folder. A failure writing it doesn't stop the backup: the first error is kept, and reported as a warning at the end. Auto-delete keeps it when it deletes the set, like the stats file, as a record of what the set held."
+		},
+		{
 			"file": "crates/cli/src/plain.rs",
-			"line": 105,
+			"line": 44,
 			"title": "Frontend 1: plain lines",
-			"description": "The plain frontend prints each event as one or more lines on stderr, and, in a terminal, keeps a progress line below them, rewritten in place.\n\nIt's ideal for cron jobs and scripts. Its output is the same whether or not anyone is watching, apart from that progress line."
+			"description": "The plain frontend prints each event as one or more lines on stderr, using the same lines as the log file, and, in a terminal, keeps a progress line below them, rewritten in place.\n\nIt's ideal for cron jobs and scripts. Its output is the same whether or not anyone is watching, apart from that progress line."
 		},
 		{
 			"file": "crates/tui/src/main.rs",

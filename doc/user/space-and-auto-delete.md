@@ -43,7 +43,7 @@ The randomness means you can't predict exactly which set goes, but over many del
 
 ### What's deleted with a set
 
-The set's folder, `<set>.md5` and `<set>.md5.md5`. Its `<set>-stats.txt` is kept, so you still have a record of the backup and its design report.
+The set's folder, `<set>.md5` and `<set>.md5.md5`. Its `<set>-stats.txt` and `<set>.log` are kept, so you still have a record of the backup, its design report and what it did. Delete old logs yourself if they take too much space: each has a line per file.
 
 Deleting a set only frees the space of files that no other set links to. Deleting an old set whose files are all still in later sets frees almost nothing, so several sets may go before there's room for a large new file.
 

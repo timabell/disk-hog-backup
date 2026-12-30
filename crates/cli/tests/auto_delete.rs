@@ -81,6 +81,12 @@ fn test_auto_delete_deletes_old_sets_then_fails_clearly_when_still_full() -> io:
 				.exists(),
 			"MD5 list of deleted set {deleted} should be removed"
 		);
+		assert!(
+			Path::new(&backup_root)
+				.join(format!("{deleted}.log"))
+				.exists(),
+			"Log of deleted set {deleted} should be kept as a record"
+		);
 	}
 	Ok(())
 }

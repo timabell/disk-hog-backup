@@ -15,6 +15,7 @@ use crate::events::{Event, Frontend, Output};
 use crate::report::backup_stats::{BackupStats, ReportInputs};
 use crate::report::counters::Op;
 use crate::report::environment::Environment;
+use crate::report::log::{LogFile, Logged, format_warnings};
 use bytesize::ByteSize;
 
 /// Default for [`BackupOptions::memory_limit`]
@@ -94,6 +95,8 @@ pub struct BackupResult {
 	pub summary: Vec<String>,
 	/// Every warning logged during the run, in order, to repeat at the end
 	pub warnings: Vec<String>,
+	/// The run's log, saved beside the set
+	pub log_path: PathBuf,
 }
 
 /// A backup that failed, with the warnings logged before it did
@@ -102,6 +105,14 @@ pub struct BackupFailure {
 	pub error: BackupError,
 	/// Every warning logged before the failure, in order
 	pub warnings: Vec<String>,
+	/// The run's log, left beside the unfinished set, if it got that far
+	pub log_path: Option<PathBuf>,
+}
+
+/// What a run has set up, for reporting a failure
+struct Started {
+	stats: BackupStats,
+	log: LogFile,
 }
 
 /// Back up `source` into a new set in `dest`, showing the run with
@@ -116,13 +127,37 @@ pub fn backup(
 	dest: &str,
 	options: &BackupOptions,
 	frontend: Box<dyn Frontend>,
-) -> Result<BackupResult, BackupFailure> {
-	// Filled in once the run's stats exist, for the warnings if it fails
+) -> Result<BackupResult, Box<BackupFailure>> {
+	// Filled in once the run's stats and log exist, for reporting a failure
 	let mut started = None;
-	run(source, dest, options, frontend, &mut started).map_err(|e| BackupFailure {
-		error: BackupError::from(e),
-		warnings: started.map(|stats| stats.warnings()).unwrap_or_default(),
+	run(source, dest, options, frontend, &mut started).map_err(|e| {
+		let error = BackupError::from(e);
+		let Some(Started { stats, log }) = started else {
+			return Box::new(BackupFailure {
+				error,
+				warnings: vec![],
+				log_path: None,
+			});
+		};
+		let mut warnings = stats.warnings();
+		log.write(
+			format_warnings(&warnings)
+				.into_iter()
+				.chain([String::new(), format!("Backup failed: {}", error)]),
+		);
+		if let Err(e) = log.finish() {
+			warnings.push(log_not_saved(log.path(), &e));
+		}
+		Box::new(BackupFailure {
+			error,
+			warnings,
+			log_path: Some(log.path().to_path_buf()),
+		})
 	})
+}
+
+fn log_not_saved(path: &Path, e: &io::Error) -> String {
+	format!("Couldn't save all of the log, {}: {}", path.display(), e)
 }
 
 fn run(
@@ -130,7 +165,7 @@ fn run(
 	dest: &str,
 	options: &BackupOptions,
 	frontend: Box<dyn Frontend>,
-	started: &mut Option<BackupStats>,
+	started: &mut Option<Started>,
 ) -> io::Result<BackupResult> {
 	let source_path = Path::new(source);
 	let backup_root = Path::new(dest);
@@ -155,7 +190,6 @@ fn run(
 	};
 	let disk_identity = disk_space::get_disk_identity(backup_root);
 	let stats = BackupStats::new(&wip_set_path, &set_name, Some(initial_disk_space));
-	*started = Some(stats.clone());
 	stats.set_report_inputs(report_inputs);
 	stats.set_existing_sets(
 		existing_sets
@@ -170,8 +204,20 @@ fn run(
 			.collect(),
 	);
 
-	// From here everything goes to the frontend, through the output thread.
-	// If the backup fails, dropping it shows everything sent first.
+	// The log is named like the set: wip_ until the set is complete
+	let log_file = LogFile::create(&backup_root.join(format!("{}{}.log", WIP_PREFIX, set_name)))?;
+	*started = Some(Started {
+		stats: stats.clone(),
+		log: log_file.clone(),
+	});
+
+	// From here everything goes to the frontend and the log, through the
+	// output thread. If the backup fails, dropping it shows everything sent
+	// first.
+	let frontend = Box::new(Logged {
+		log: log_file.clone(),
+		inner: frontend,
+	});
 	let output = Output::start(frontend, stats.clone());
 	let log = output.log();
 	log.send(Event::DiskSpaceBefore(initial_disk_space));
@@ -220,12 +266,27 @@ fn run(
 	log.send(Event::StatsSaved(stats_path.clone()));
 	output.finish();
 
+	// How the run ended, then the log takes the set's name too
+	let summary = stats.format_summary();
+	let mut warnings = stats.warnings();
+	let mut log_file = log_file;
+	log_file.write(
+		std::iter::once(String::new())
+			.chain(summary.iter().cloned())
+			.chain(format_warnings(&warnings)),
+	);
+	let log_path = backup_root.join(format!("{}.log", set_name));
+	if let Err(e) = log_file.finish().and_then(|()| log_file.rename(&log_path)) {
+		warnings.push(log_not_saved(log_file.path(), &e));
+	}
+
 	Ok(BackupResult {
 		set_name,
 		set_path,
 		stats_path,
-		summary: stats.format_summary(),
-		warnings: stats.warnings(),
+		summary,
+		warnings,
+		log_path: log_file.path().to_path_buf(),
 	})
 }
 

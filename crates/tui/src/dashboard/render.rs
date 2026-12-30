@@ -10,11 +10,11 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use disk_hog_backup::plain::format_file;
 use disk_hog_backup_core::events::FileRecord;
 use disk_hog_backup_core::report::backup_stats::{CurrentFile, Skipped};
 use disk_hog_backup_core::report::counters::{FileCase, Op, OpTotals, Snapshot};
 use disk_hog_backup_core::report::design_report::{format_per_call, time_categories, verdict};
+use disk_hog_backup_core::report::log::format_file;
 
 /// Files shown in the Recent files panel, the current one included
 pub(super) const RECENT_FILES: usize = 6;

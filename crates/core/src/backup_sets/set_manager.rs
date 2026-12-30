@@ -108,7 +108,8 @@ pub fn select_set_to_delete<R: rand::Rng>(
 }
 
 /// Delete a backup set: its folder and its MD5 list files, which can be
-/// hundreds of MB. The small stats file is kept as a record of the set.
+/// hundreds of MB. The stats file and the log are kept as a record of the
+/// set.
 pub fn delete_backup_set(set_path: &Path) -> io::Result<()> {
 	fs::remove_dir_all(set_path)?;
 	if let (Some(parent), Some(name)) = (set_path.parent(), set_path.file_name()) {

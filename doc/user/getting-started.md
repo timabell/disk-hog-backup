@@ -87,10 +87,12 @@ backups/
 ├── dhb-set-20261227-091500.md5         MD5 of every file in it
 ├── dhb-set-20261227-091500.md5.md5     MD5 of that list, to check the list itself
 ├── dhb-set-20261227-091500-stats.txt   what the run did, how long it took, and why
+├── dhb-set-20261227-091500.log         everything it printed, with every warning at the end
 ├── dhb-set-20261228-091500/            the second backup: also a complete copy
 ├── dhb-set-20261228-091500.md5
 ├── dhb-set-20261228-091500.md5.md5
-└── dhb-set-20261228-091500-stats.txt
+├── dhb-set-20261228-091500-stats.txt
+└── dhb-set-20261228-091500.log
 ```
 
 - Each `dhb-set-YYYYMMDD-HHMMSS` folder is a **backup set**: a complete copy of the source as it was then, named by the time the backup started, in UTC.

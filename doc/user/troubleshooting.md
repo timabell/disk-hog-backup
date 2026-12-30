@@ -41,7 +41,7 @@ With `--auto-delete`, `Backup disk is full: … auto-delete has no backup sets l
 
 ## A `wip_dhb-set-…` folder was left behind
 
-A backup was interrupted: stopped with Ctrl-C, killed, out of space, or the disk was unplugged. The folder is incomplete. Later backups ignore it and `--auto-delete` doesn't delete it. Delete it yourself when you've checked you don't need anything in it. See [Interrupted backups](how-it-works.md#interrupted-backups).
+A backup was interrupted: stopped with Ctrl-C, killed, out of space, or the disk was unplugged. The folder is incomplete. Its `wip_dhb-set-….log` says how far it got, and why it failed if it did. Later backups ignore both, and `--auto-delete` doesn't delete them. Delete them yourself when you've checked you don't need anything in the folder. See [Interrupted backups](how-it-works.md#interrupted-backups).
 
 ## Permission denied, not backed up
 

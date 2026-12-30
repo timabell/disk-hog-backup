@@ -206,3 +206,50 @@ fn test_disk_space_reporting() -> io::Result<()> {
 
 	Ok(())
 }
+
+/// Each run's log is saved beside its set: every line the backup printed,
+/// the summary and the warnings
+#[test]
+fn test_each_run_saves_its_log_beside_the_set() -> io::Result<()> {
+	let source = create_tmp_folder("log_source")?;
+	create_test_file(&source, "test.txt", "test content")?;
+	let backup_root = create_tmp_folder("log_backups")?;
+
+	let output = disk_hog_backup_cmd()
+		.env("DHB_TEST_TIMESTAMP", "2025-01-01T00:00:00Z")
+		.arg("--source")
+		.arg(&source)
+		.arg("--destination")
+		.arg(&backup_root)
+		.assert()
+		.success()
+		.get_output()
+		.clone();
+	let stderr = String::from_utf8_lossy(&output.stderr);
+
+	let log_path = Path::new(&backup_root).join("dhb-set-20250101-000000.log");
+	assert!(
+		stderr.contains(&format!("Log saved to: {}", log_path.display())),
+		"Should say where the log is, got:\n{stderr}"
+	);
+	let log = fs::read_to_string(&log_path)?;
+	assert!(
+		log.contains("  new       copied       12 B"),
+		"The log should have the file's line, got:\n{log}"
+	);
+	assert!(
+		log.contains("test.txt"),
+		"The log should name the file, got:\n{log}"
+	);
+	assert!(
+		log.contains("Backup Summary"),
+		"The log should end with the summary, got:\n{log}"
+	);
+	assert!(
+		!Path::new(&backup_root)
+			.join("wip_dhb-set-20250101-000000.log")
+			.exists(),
+		"The log should be renamed with the set"
+	);
+	Ok(())
+}
