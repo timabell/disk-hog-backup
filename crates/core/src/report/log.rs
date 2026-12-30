@@ -134,7 +134,9 @@ impl LogFile {
 		Ok(LogFile {
 			path: path.to_path_buf(),
 			inner: Arc::new(Mutex::new(LogWriter {
-				out: Some(BufWriter::new(File::create(path)?)),
+				out: Some(BufWriter::new(
+					File::create(path).map_err(crate::error::about(path.display()))?,
+				)),
 				error: None,
 			})),
 		})

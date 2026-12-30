@@ -11,6 +11,7 @@ use crate::backup::BackupOptions;
 use crate::dhcopy::context::BackupContext;
 use crate::dhcopy::copy_file::copy_file;
 use crate::dhcopy::ignore_patterns::{IgnoreManager, load_ignore_file};
+use crate::error::about;
 use crate::report::counters::Op;
 
 #[cfg(unix)]
@@ -75,7 +76,9 @@ fn process_directory(
 ) -> io::Result<()> {
 	let counters = context.stats.counters();
 	// Create the destination directory if it doesn't exist
-	counters.time(Op::DstMeta, || fs::create_dir_all(dest_path))?;
+	counters
+		.time(Op::DstMeta, || fs::create_dir_all(dest_path))
+		.map_err(about(dest_path.display()))?;
 
 	// Load ignore patterns
 	let ignore_manager = load_ignore_file(source_path, IgnoreManager::new(), counters)?;
@@ -117,7 +120,7 @@ fn process_directory_recursive(
 			context.skip_inaccessible(current_path, "directory");
 			return Ok(());
 		}
-		Err(e) => return Err(e),
+		Err(e) => return Err(about(current_path.display())(e)),
 	};
 
 	while let Some(entry) = context
@@ -136,7 +139,7 @@ fn process_directory_recursive(
 				));
 				continue;
 			}
-			Err(e) => return Err(e),
+			Err(e) => return Err(about(current_path.display())(e)),
 		};
 		let entry_path = entry.path();
 
@@ -166,7 +169,7 @@ fn process_directory_recursive(
 				context.skip_inaccessible(&entry_path, "file");
 				continue;
 			}
-			Err(e) => return Err(e),
+			Err(e) => return Err(about(entry_path.display())(e)),
 		};
 
 		// Named pipes (FIFOs), sockets and devices aren't backed up
@@ -187,7 +190,7 @@ fn process_directory_recursive(
 					context.skip_inaccessible(&entry_path, "symlink");
 					continue;
 				}
-				Err(e) => return Err(e),
+				Err(e) => return Err(about(entry_path.display())(e)),
 			};
 
 			let made = counters.time(Op::DstMeta, || {
@@ -214,11 +217,13 @@ fn process_directory_recursive(
 						entry_path.display()
 					));
 				}
-				Err(e) => return Err(e),
+				Err(e) => return Err(about(entry_dest_path.display())(e)),
 			}
 		} else if file_type.is_dir() {
 			// Create the directory in the destination
-			counters.time(Op::DstMeta, || fs::create_dir_all(&entry_dest_path))?;
+			counters
+				.time(Op::DstMeta, || fs::create_dir_all(&entry_dest_path))
+				.map_err(about(entry_dest_path.display()))?;
 
 			// The parent's ignore patterns plus any in this directory
 			let local_ignore_manager =
@@ -251,7 +256,7 @@ fn process_directory_recursive(
 					context.skip_inaccessible(&entry_path, "file");
 					continue;
 				}
-				Err(e) => return Err(e),
+				Err(e) => return Err(about(entry_path.display())(e)),
 			};
 			// Back up the file
 			if let Err(e) = copy_file(
@@ -267,7 +272,7 @@ fn process_directory_recursive(
 					context.skip_inaccessible(&entry_path, "file");
 					continue;
 				}
-				return Err(e);
+				return Err(about(format!("backing up {}", entry_path.display()))(e));
 			}
 
 			// Test hook: slow the backup down, so it can be stopped part way

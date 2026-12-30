@@ -1,4 +1,4 @@
-use crate::error::BackupError;
+use crate::error::{BackupError, about};
 use md5::Context as Md5Context;
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
@@ -99,7 +99,18 @@ impl Md5Store {
 	/// Write the list and its checksum, returning both their paths
 	pub fn save(&self) -> io::Result<(PathBuf, PathBuf)> {
 		let md5_file_path = self.output_dir.join(format!("{}.md5", self.session_id));
-		let mut file = BufWriter::new(File::create(&md5_file_path)?);
+		self.write_list(&md5_file_path)
+			.map_err(about(md5_file_path.display()))?;
+
+		let checksum_path = Md5Store::create_md5_checksum_of_md5_file(&md5_file_path)
+			.map_err(about(format!("{}.md5", md5_file_path.display())))?;
+
+		Ok((md5_file_path, checksum_path))
+	}
+
+	/// The list, in `md5sum`'s format
+	fn write_list(&self, path: &Path) -> io::Result<()> {
+		let mut file = BufWriter::new(File::create(path)?);
 
 		let mut entries: Vec<(&PathBuf, &[u8; 16])> = self.hashes.iter().collect();
 		entries.sort_by(|a, b| a.0.cmp(b.0));
@@ -131,11 +142,7 @@ impl Md5Store {
 		}
 
 		// Flush explicitly: errors (e.g. disk full) are lost if left to drop
-		file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-
-		let checksum_path = Md5Store::create_md5_checksum_of_md5_file(&md5_file_path)?;
-
-		Ok((md5_file_path, checksum_path))
+		file.into_inner().map_err(|e| e.into_error())?.sync_all()
 	}
 
 	/// Roughly how many bytes `save` will write: one "<hash>  <path>" line

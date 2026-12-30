@@ -46,7 +46,7 @@ fn calculate_directory_size_recursive(
 	let mut entries = match counters.time(Op::SrcMeta, || fs::read_dir(current_path)) {
 		Ok(entries) => entries,
 		Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
-		Err(e) => return Err(e),
+		Err(e) => return Err(crate::error::about(current_path.display())(e)),
 	};
 	while let Some(entry) = counters.time(Op::SrcMeta, || entries.next()) {
 		let entry = match entry {

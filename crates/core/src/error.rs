@@ -88,6 +88,19 @@ impl std::error::Error for BackupError {
 	}
 }
 
+/// Say what an I/O error was about, usually its path, keeping its kind:
+/// `.map_err(about(path.display()))`. The engine's own errors already say
+/// what's wrong, so they pass through.
+pub(crate) fn about(what: impl fmt::Display) -> impl FnOnce(io::Error) -> io::Error {
+	move |e| {
+		if e.get_ref().is_some_and(|inner| inner.is::<BackupError>()) {
+			e
+		} else {
+			io::Error::new(e.kind(), format!("{}: {}", what, e))
+		}
+	}
+}
+
 impl From<BackupError> for io::Error {
 	fn from(e: BackupError) -> Self {
 		match e {
@@ -125,6 +138,26 @@ mod tests {
 			BackupError::from(e),
 			BackupError::NothingLeftToDelete { needed: 2, .. }
 		));
+	}
+
+	#[test]
+	fn about_names_the_path_and_keeps_the_kind() {
+		let e = io::Error::new(io::ErrorKind::PermissionDenied, "Permission denied");
+		let e = about(std::path::Path::new("/backups/x.md5").display())(e);
+		assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+		assert_eq!(e.to_string(), "/backups/x.md5: Permission denied");
+	}
+
+	#[test]
+	fn about_leaves_the_engines_own_errors() {
+		let e: io::Error = BackupError::NothingLeftToDelete {
+			needed: 2,
+			available: 1,
+			kept: "dhb-set-20260101-100000".to_string(),
+		}
+		.into();
+		let e = BackupError::from(about("anything")(e));
+		assert!(matches!(e, BackupError::NothingLeftToDelete { .. }));
 	}
 
 	#[test]

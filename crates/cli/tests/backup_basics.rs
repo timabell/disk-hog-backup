@@ -884,9 +884,10 @@ fn test_failed_backup_lists_its_warnings_with_the_error() -> io::Result<()> {
 		"Should list the unreadable file, got:\n{}",
 		stderr
 	);
+	let md5_list = Path::new(&backup_root).join("dhb-set-20250101-000000.md5");
 	assert!(
-		error.contains("Permission denied"),
-		"Should say why it failed, got:\n{}",
+		error.contains(&format!("{}: Permission denied", md5_list.display())),
+		"Should say which file it couldn't write, and why, got:\n{}",
 		stderr
 	);
 
@@ -897,7 +898,10 @@ fn test_failed_backup_lists_its_warnings_with_the_error() -> io::Result<()> {
 		.nth(1)
 		.unwrap_or_else(|| panic!("The log should list the warning, got:\n{}", log));
 	assert!(
-		log_end.contains("Backup failed: Permission denied"),
+		log_end.contains(&format!(
+			"Backup failed: {}: Permission denied",
+			md5_list.display()
+		)),
 		"The log should end with the error, got:\n{}",
 		log
 	);

@@ -10,7 +10,7 @@ use crate::dhcopy::copy_folder::{self, CopyConfig};
 use crate::dhcopy::size_check::calculate_total_size;
 use crate::dhcopy::space::ensure_space;
 use crate::disk_space;
-use crate::error::BackupError;
+use crate::error::{BackupError, about};
 use crate::events::{Event, Frontend, Output};
 use crate::report::backup_stats::{BackupStats, ReportInputs};
 use crate::report::counters::Op;
@@ -169,8 +169,9 @@ fn run(
 ) -> io::Result<BackupResult> {
 	let source_path = Path::new(source);
 	let backup_root = Path::new(dest);
-	fs::create_dir_all(backup_root)?;
-	let initial_disk_space = disk_space::get_disk_space(backup_root)?;
+	fs::create_dir_all(backup_root).map_err(about(backup_root.display()))?;
+	let initial_disk_space =
+		disk_space::get_disk_space(backup_root).map_err(about(backup_root.display()))?;
 
 	// Load the MD5 lists of all existing backup sets to find files to hardlink to.
 	// Done before creating anything so a missing/broken MD5 list fails early.
@@ -228,7 +229,7 @@ fn run(
 		Err(e) => log.warning(format!("could not identify backup disk: {}", e)),
 	}
 
-	fs::create_dir_all(&wip_set_path)?;
+	fs::create_dir_all(&wip_set_path).map_err(about(wip_set_path.display()))?;
 	log.send(Event::SetStarted {
 		source: source_path.to_path_buf(),
 		set: wip_set_path.clone(),
@@ -251,13 +252,23 @@ fn run(
 	// set with empty or partial files.
 	log.send(Event::Flushing);
 	let counters = stats.counters();
-	counters.time(Op::FinalSync, || sync_filesystem(backup_root))?;
+	counters
+		.time(Op::FinalSync, || sync_filesystem(backup_root))
+		.map_err(about(backup_root.display()))?;
 
 	// Backup completed successfully - rename backup set folder from wip_ to final name
 	// (MD5 and stats files already use the final name via session_id)
 	let set_path = backup_root.join(&set_name);
-	counters.time(Op::DstMeta, || fs::rename(&wip_set_path, &set_path))?;
-	counters.time(Op::FinalSync, || sync_filesystem(backup_root))?;
+	counters
+		.time(Op::DstMeta, || fs::rename(&wip_set_path, &set_path))
+		.map_err(about(format!(
+			"renaming {} to {}",
+			wip_set_path.display(),
+			set_path.display()
+		)))?;
+	counters
+		.time(Op::FinalSync, || sync_filesystem(backup_root))
+		.map_err(about(backup_root.display()))?;
 
 	// Stats last, so they include the final sync
 	if let Ok(final_disk_space) = disk_space::get_disk_space(backup_root) {

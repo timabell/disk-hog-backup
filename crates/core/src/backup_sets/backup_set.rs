@@ -22,7 +22,7 @@ pub struct BackupSetInfo {
 /// by hand, and it would otherwise silently be neither linked to nor
 /// auto-deleted.
 pub fn list_backup_sets(dest: &Path) -> io::Result<Vec<BackupSetInfo>> {
-	let entries = fs::read_dir(dest)?;
+	let entries = fs::read_dir(dest).map_err(crate::error::about(dest.display()))?;
 	let mut sets = Vec::new();
 
 	for entry in entries {

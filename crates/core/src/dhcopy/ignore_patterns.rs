@@ -155,9 +155,11 @@ pub(crate) fn load_ignore_file(
 	let mut ignore_manager = inherited;
 	let ignore_file = folder.join(".dhbignore");
 	if counters.time(Op::SrcMeta, || ignore_file.exists()) {
-		counters.time(Op::SrcMeta, || {
-			ignore_manager.load_patterns_from_file(&ignore_file)
-		})?;
+		counters
+			.time(Op::SrcMeta, || {
+				ignore_manager.load_patterns_from_file(&ignore_file)
+			})
+			.map_err(crate::error::about(ignore_file.display()))?;
 	}
 	Ok(ignore_manager)
 }

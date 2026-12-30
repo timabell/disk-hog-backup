@@ -64,7 +64,7 @@
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 256,
+			"line": 259,
 			"title": "Finishing a set safely",
 			"description": "The order here matters.\n\nEverything is flushed to the disk *before* the rename, so a set that has its final name is known to be on the disk in full. Then the rename is flushed too.\n\nOn Linux the flush is `syncfs`, for just the backup disk. macOS has no `syncfs`, so it uses `sync`. Windows only lets an administrator flush a whole volume, so it's left to the system there, and the guide tells Windows users to eject the disk before unplugging it."
 		},
@@ -118,13 +118,13 @@
 		},
 		{
 			"file": "crates/core/src/dhcopy/copy_folder.rs",
-			"line": 31,
+			"line": 32,
 			"title": "Walking the source",
 			"description": "`copy_folder` walks the source, depth first:\n\n- folders are recreated;\n- symlinks are copied as symlinks, never followed, so a link loop can't trap it;\n- pipes, sockets and devices are skipped;\n- paths it can't read are listed at the end rather than stopping the backup;\n- each regular file goes to `copy_file`.\n\nEverything happens on **one thread**. [ADR-006](doc/adr/0006-copy-pipeline-design.md) explains why: it measured the run first rather than guessing that more threads would help."
 		},
 		{
 			"file": "crates/core/src/dhcopy/copy_folder.rs",
-			"line": 183,
+			"line": 186,
 			"title": "Symlinks, and Windows",
 			"description": "A symlink is recreated as a symlink to the same target.\n\nWindows only lets administrators, or anyone in Developer Mode, make symlinks. A Windows user profile is full of junctions (such as `Application Data`), which count as symlinks too. Rather than failing the whole backup, each link Windows refuses is skipped with a warning."
 		},

@@ -136,11 +136,14 @@ impl BackupStats {
 	/// Returns the file's path
 	pub fn save(&self) -> io::Result<PathBuf> {
 		let stats_path = get_stats_file_path(&self.inner.output_dir, &self.inner.session_id);
-		let mut file = File::create(&stats_path)?;
-
-		for line in self.format_summary() {
-			writeln!(file, "{}", line)?;
-		}
+		let write = || -> io::Result<()> {
+			let mut file = File::create(&stats_path)?;
+			for line in self.format_summary() {
+				writeln!(file, "{}", line)?;
+			}
+			Ok(())
+		};
+		write().map_err(crate::error::about(stats_path.display()))?;
 
 		Ok(stats_path)
 	}
