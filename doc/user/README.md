@@ -21,7 +21,7 @@ Disk Hog Backup backs up a folder to another disk, usually an external USB hard 
 Where they conflict, Disk Hog Backup chooses in this order:
 
 1. **Your data is recoverable without the tool.** Backups are plain files and folders: no database, no archive format, no encryption. Encrypt the disk instead (for example with LUKS).
-2. **Content is right.** A new or changed file is never skipped: every file that's read is hashed with MD5, the hashes are saved next to each backup, and content is only shared between backups when the hashes match.
+2. **Content is right.** Every file that's read is hashed with MD5, the hashes are saved next to each backup, and a file that's read is only linked to an existing copy when the hashes match. A file with the same size and modification time as its copy in the last backup isn't read at all, though (see Speed, below), so a change that puts the modification time back is missed. [Checking the source against a backup](verifying-and-restoring.md#checking-the-source-against-a-backup) shows any such file, and `--full-hash` reads every file.
 3. **Space.** Identical content is stored once, however many backups, paths or duplicate files hold it.
 4. **Metadata.** Modification times and permissions are kept, but because hardlinked copies share them, an older backup can show the metadata of a later one. See [Metadata: the trade-off for space](metadata-trade-off.md).
 5. **Speed.** Unchanged files are recognised by size and modification time without being read ([ADR-008](../adr/0008-trust-size-and-mtime.md)).

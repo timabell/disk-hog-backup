@@ -25,6 +25,17 @@ This reads every byte of the set, so it takes as long as reading the whole backu
 
 A file that fails holds different data from when it was backed up: the backup disk is damaged, or something changed the file in the backup. Copy what you need off the disk and replace it.
 
+## Checking the source against a backup
+
+The same list can check the source. A file whose size and modification time match its last backup is linked without being read, so if something changed a file and put its modification time back, the backup still holds the old content. Run `md5sum -c` from the folder you back up, against the newest set's list:
+
+```sh
+cd ~/Documents   # the folder you back up
+md5sum -c --quiet /media/me/backup-disk/backups/dhb-set-20261228-091500.md5
+```
+
+Any file listed as `FAILED` differs from the backup: changed since it was made, changed without its modification time changing, or corrupted on the source disk. Files deleted since are listed too. If one shouldn't have changed, back up again with `--full-hash`, which reads every file.
+
 ## Spotting lost or corrupted files
 
 A backup only helps if you notice in time that you need it. If a file is deleted by accident, or corrupted on the source disk (bit rot), the next backup faithfully backs up its absence or the damage. With [`--auto-delete`](space-and-auto-delete.md), the last good copy can then be deleted before you notice.

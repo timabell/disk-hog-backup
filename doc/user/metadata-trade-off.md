@@ -6,7 +6,7 @@
 
 A hardlink is a second name for the same data on the disk. The data and the file's metadata (modification time, access time, permissions, owner) belong to the data, not to the name. So every set that links to one copy sees the same metadata, and changing it through one set changes it in all of them.
 
-Disk Hog Backup links a file to an existing copy whenever the content is the same: the hashes match. Suppose `notes.txt` was backed up on Monday, and on Tuesday you open and save it without changing anything. It now has a new modification time, but the same content. Tuesday's backup:
+Disk Hog Backup links a file to an existing copy when it's unchanged (the same size and modification time as its copy in the last backup), or when it's read and its hash matches. Suppose `notes.txt` was backed up on Monday, and on Tuesday you open and save it without changing anything. It now has a new modification time, but the same content. Tuesday's backup:
 
 1. sees the modification time differs, so reads and hashes the file;
 2. finds the same content in Monday's set, so links to Monday's copy instead of storing a second one;
