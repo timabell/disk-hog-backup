@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use crate::backup_sets::existing_sets::{ExistingSetFile, ExistingSets};
 use crate::file::metadata::files_match_by_mtime;
-use crate::report::counters::{Counters, FileCase, Op};
+use crate::report::counters::Counters;
+use crate::report::file_case::FileCase;
+use crate::report::op::Op;
 
 /// An existing copy to link a new file to
 pub(super) struct LinkTarget<'a> {

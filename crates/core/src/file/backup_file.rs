@@ -27,7 +27,8 @@ use crate::file::find_copies::{
 use crate::file::link::{LinkAttempt, LinkOutcome, link_or_copy, same_inode, try_link};
 use crate::file::metadata::{copy_file_metadata, same_metadata, sync_hardlink_metadata};
 use crate::report::backup_stats::CurrentFile;
-use crate::report::counters::{FileCase, Op};
+use crate::report::file_case::FileCase;
+use crate::report::op::Op;
 
 /// How a file ended up in the new set
 enum Placed {

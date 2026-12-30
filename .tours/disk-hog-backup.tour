@@ -130,49 +130,49 @@
 		},
 		{
 			"file": "crates/core/src/source/ignore_patterns.rs",
-			"line": 10,
+			"line": 12,
 			"title": "Ignoring files",
 			"description": "A `.dhbignore` file in any folder works like a `.gitignore`: globs, `!` to un-ignore, a trailing `/` for folders only, and a leading `/` to anchor a pattern to the file's own folder. Nothing is ignored unless a `.dhbignore` says so.\n\nThe rules are in [Ignoring files](doc/user/ignoring-files.md)."
 		},
 		{
 			"file": "crates/core/src/file/backup_file.rs",
-			"line": 45,
+			"line": 46,
 			"title": "Backing up one file",
 			"description": "The heart of the program: what to do with one file.\n\nThe source's metadata was already looked up during the walk and is passed in, so it's never looked up twice (\"stat once\" in ADR-006). The aim throughout is to **read each source file at most once and write nothing that isn't needed.**"
 		},
 		{
 			"file": "crates/core/src/file/backup_file.rs",
-			"line": 87,
+			"line": 88,
 			"title": "The fast path: unchanged files",
 			"description": "If a file has the same size and modification time as the newest copy at the same path, it's linked to that copy **without being read at all**.\n\nThis is what makes a second backup of a big folder take seconds rather than hours. It trusts the modification time, as rsync and make do. [ADR-008](doc/adr/0008-trust-size-and-mtime.md) records why that's safe enough, and `--full-hash` turns it off."
 		},
 		{
 			"file": "crates/core/src/file/backup_file.rs",
-			"line": 134,
+			"line": 135,
 			"title": "Hash first, or write as you go",
 			"description": "Anything else has to be read and hashed to find out whether its content already exists somewhere. There are two strategies:\n\n- **Small files** (up to `--memory-limit`, 64 MiB) are read into memory and hashed *before* anything is written, so a file whose content exists is never written at all.\n- **Large files** are read, hashed and written in a single pass, as holding them in memory would be too costly. If the content turns out to exist, the copy is replaced by a link. That write was wasted, and the design report counts it, so the limit can be tuned with real numbers."
 		},
 		{
 			"file": "crates/core/src/file/find_copies.rs",
-			"line": 29,
+			"line": 31,
 			"title": "A subtle one: shared metadata",
 			"description": "A hardlink isn't a copy: every name for it shares **one** set of metadata (modification time, permissions).\n\nSo if this file is linked to a copy that also belongs to a *different* source file, giving it this file's mtime would change that other file's copy too. The next backup would then see the other file as changed, re-link it, change this one, and so on forever.\n\nThese rules say when a copy may only be linked to if its metadata already matches. The trade-off this forces, preferring space and content over metadata, is explained for users in [the metadata trade-off](doc/user/metadata-trade-off.md)."
 		},
 		{
 			"file": "crates/core/src/file/backup_file.rs",
-			"line": 188,
+			"line": 189,
 			"title": "Trying each copy in turn",
 			"description": "`link_targets` lists the existing copies with this content, best first: the same path in an earlier set (newest first), then the same content at another path, then files already backed up in this run.\n\nEach is tried in turn. A copy might have been deleted by auto-delete a moment ago, its metadata might rule it out, or it might have reached the filesystem's link limit. If none can be used, the file is written: from memory if it was small, or kept as already streamed if it was large."
 		},
 		{
 			"file": "crates/core/src/file/link.rs",
-			"line": 48,
+			"line": 49,
 			"title": "Making a link",
 			"description": "Linking, carefully:\n\n- When a streamed copy is being *replaced* by a link, the link is made beside it and renamed over it, so there's never a moment with neither.\n- Filesystems cap the number of names one file can have (65,000 on ext4; it's easily reached by thousands of identical small files, such as empty ones). At the cap, the file is copied instead.\n- On Windows the same code makes NTFS hardlinks. FAT and exFAT have no hardlinks, which is why the guide says not to use them for a backup disk."
 		},
 		{
 			"file": "crates/core/src/file/write.rs",
-			"line": 18,
+			"line": 19,
 			"title": "Sparse files stay sparse",
 			"description": "Some files (virtual machine disks, databases) are mostly zeros that the filesystem doesn't actually store: they're \"sparse\".\n\nA naive copy would write every zero out and fill the backup disk. Here, runs of all-zero blocks are skipped with a seek, leaving holes, so the copy is as sparse as the original. See [ADR-005](doc/adr/0005-sparse-file-preservation.md)."
 		},
@@ -190,7 +190,7 @@
 		},
 		{
 			"file": "crates/core/src/source/size_check.rs",
-			"line": 14,
+			"line": 16,
 			"title": "Adding up the source first",
 			"description": "Before copying, the source is walked once just to add up its size, so progress can show a percentage and an estimated finish time.\n\nOn a large source this walk costs time of its own, so `--no-size-check` skips it, and progress then shows only what's been done."
 		},
@@ -202,13 +202,13 @@
 		},
 		{
 			"file": "crates/core/src/report/counters.rs",
-			"line": 14,
+			"line": 76,
 			"title": "Measuring everything",
 			"description": "Every disk call, read, write and hash goes through `counters.time(Op::…, || …)`, which adds its time, call count and bytes to the operation's counters.\n\nBecause everything is counted, the categories add up to the whole run. The end-of-run report can then say where the time actually went (reading the source, hashing, or the backup disk's metadata) instead of guessing. These counters are also what the dashboard draws its live figures from."
 		},
 		{
 			"file": "crates/core/src/report/design_report.rs",
-			"line": 193,
+			"line": 197,
 			"title": "The verdict",
 			"description": "The design report at the end of each stats file finishes with a one-line verdict: what took the most time, and the most that the next design ideas could save.\n\n- A **hasher thread** could only hide the hashing behind the reads and writes.\n- **Two threads** could only overlap the source's work with the backup disk's.\n\nThe report has no file paths or host name, so users can paste it into an issue. This is how design changes get decided on measurements from real machines ([ADR-006](doc/adr/0006-copy-pipeline-design.md))."
 		},
@@ -232,7 +232,7 @@
 		},
 		{
 			"file": "crates/cli/src/dashboard/render.rs",
-			"line": 87,
+			"line": 89,
 			"title": "Frontend 2: the dashboard",
 			"description": "The dashboard is drawn **inline**, as a fixed-height area at the bottom of the terminal. The log scrolls above it into the normal scrollback, so nothing is lost when the run ends.\n\nDrawing is a pure function of a `View`, a plain struct of numbers sampled from the counters. That means the layout can be tested with made-up figures, without a terminal or a backup ([ADR-007](doc/adr/0007-live-dashboard.md))."
 		},

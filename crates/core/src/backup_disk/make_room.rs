@@ -6,7 +6,7 @@ use std::io;
 use std::path::Path;
 
 use crate::context::BackupContext;
-use crate::report::counters::Op;
+use crate::report::op::Op;
 
 /// Space kept free beyond what is about to be written, for directory
 /// entries, filesystem metadata and block rounding.

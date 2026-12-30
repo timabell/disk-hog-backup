@@ -9,7 +9,8 @@ use std::time::Instant;
 use super::write::{SparseWriter, Written};
 use crate::context::CopyConfig;
 use crate::report::backup_stats::BackupStats;
-use crate::report::counters::{Counters, Op};
+use crate::report::counters::Counters;
+use crate::report::op::Op;
 
 /// Read size for files over the memory limit
 const CHUNK_SIZE: usize = 1024 * 1024;

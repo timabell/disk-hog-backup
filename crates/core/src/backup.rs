@@ -15,10 +15,10 @@ use crate::frontend::Frontend;
 use crate::options::BackupOptions;
 use crate::output::Output;
 use crate::report::backup_stats::{BackupStats, ReportInputs};
-use crate::report::counters::Op;
 use crate::report::environment::Environment;
 use crate::report::log::file::{LogFile, Logged};
 use crate::report::log::lines::format_warnings;
+use crate::report::op::Op;
 use crate::source::size_check::calculate_total_size;
 use crate::source::walk;
 

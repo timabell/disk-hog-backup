@@ -5,8 +5,12 @@ use std::time::Duration;
 
 use bytesize::ByteSize;
 
-use super::counters::{FileCase, Op, Snapshot};
+use super::counters::Snapshot;
+
+use super::file_case::FileCase;
+
 use super::environment::Environment;
+use super::op::Op;
 
 pub const HEADING: &str = "Design Report (no paths or host name)";
 

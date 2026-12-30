@@ -5,7 +5,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::report::counters::{Counters, Op};
+use crate::report::counters::Counters;
+
+use crate::report::op::Op;
 use crate::source::ignore_patterns::{IgnoreManager, load_ignore_file};
 use crate::source::walk::is_special_file;
 

@@ -3,7 +3,9 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use crate::report::counters::{Counters, Op};
+use crate::report::counters::Counters;
+
+use crate::report::op::Op;
 
 /// Represents a single ignore pattern
 #[derive(Clone)]

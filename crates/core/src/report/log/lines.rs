@@ -108,7 +108,7 @@ pub fn format_elapsed(elapsed: Duration) -> String {
 mod tests {
 	use super::*;
 	use crate::events::Outcome;
-	use crate::report::counters::FileCase;
+	use crate::report::file_case::FileCase;
 	use std::path::PathBuf;
 
 	#[test]

@@ -9,7 +9,8 @@ use std::time::Instant;
 use crate::backup_disk::flush::Flusher;
 use crate::context::CopyConfig;
 use crate::report::backup_stats::BackupStats;
-use crate::report::counters::{Counters, Op};
+use crate::report::counters::Counters;
+use crate::report::op::Op;
 
 /// Zero blocks of this size are left as holes (matches typical filesystem
 /// block size). See doc/adr/0005-sparse-file-preservation.md

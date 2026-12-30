@@ -7,7 +7,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use crate::report::backup_stats::BackupStats;
-use crate::report::counters::{Counters, Op};
+use crate::report::counters::Counters;
+use crate::report::op::Op;
 
 /// Whether the file at `path` is the copy at `copy`, whose `metadata` is
 /// already known

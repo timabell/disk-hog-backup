@@ -10,7 +10,7 @@ use std::path::Path;
 use crate::context::{BackupContext, CopyConfig};
 use crate::error::about;
 use crate::file::backup_file::backup_file;
-use crate::report::counters::Op;
+use crate::report::op::Op;
 use crate::source::ignore_patterns::{IgnoreManager, load_ignore_file};
 
 #[cfg(unix)]

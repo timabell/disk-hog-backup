@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::disk::space::DiskSpace;
-use crate::report::counters::FileCase;
+use crate::report::file_case::FileCase;
 
 /// What happened to one file
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

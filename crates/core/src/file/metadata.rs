@@ -7,7 +7,7 @@ use std::io;
 use std::path::Path;
 
 use crate::report::backup_stats::BackupStats;
-use crate::report::counters::Op;
+use crate::report::op::Op;
 
 /// Whether linking to a copy with `copy` metadata would leave this file's
 /// mtime and permissions as they are in the source
