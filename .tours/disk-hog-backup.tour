@@ -252,7 +252,7 @@
 			"file": ".github/workflows/_ci.yml",
 			"line": 65,
 			"title": "Built and tested everywhere",
-			"description": "CI builds for Linux, Windows, and macOS on both Intel and Apple Silicon, and runs the tests on each. GitHub's macOS runners are Apple Silicon, so the Intel build isn't tested on Intel.\n\nA push to `main` with a release-worthy commit (`feat:`, `fix:` and the like) makes a release automatically, with every platform's archive attached. Licences are checked with cargo-deny, and unused dependencies with cargo-machete."
+			"description": "CI builds for Linux, Windows and macOS, and runs the tests on each. The macOS download is one universal binary, for Apple Silicon and Intel, built in one job. GitHub's macOS runners are Apple Silicon, so the Intel half isn't tested on Intel.\n\nA push to `main` with a release-worthy commit (`feat:`, `fix:` and the like) makes a release automatically, with every platform's archive attached. Licences are checked with cargo-deny, and unused dependencies with cargo-machete."
 		},
 		{
 			"file": "doc/adr/0006-copy-pipeline-design.md",

@@ -61,7 +61,8 @@ jobs:
       run: cargo machete
 
   # The command, disk-hog-backup, in an archive per platform (statically
-  # linked on Linux)
+  # linked on Linux). macOS is one universal binary: both targets are built
+  # in one job, to wait for one macOS runner rather than two.
   build:
     needs: get-rust-version
     strategy:
@@ -69,33 +70,32 @@ jobs:
       matrix:
         include:
         - os: ubuntu-latest
-          target: x86_64-unknown-linux-musl
+          targets: x86_64-unknown-linux-musl
           artifact_name: disk-hog-backup-linux-x86_64
           binary_suffix: ""
         - os: windows-latest
-          target: x86_64-pc-windows-msvc
+          targets: x86_64-pc-windows-msvc
           artifact_name: disk-hog-backup-windows-x86_64
           binary_suffix: .exe
         - os: macos-latest
-          target: x86_64-apple-darwin
-          artifact_name: disk-hog-backup-macos-x86_64
-          binary_suffix: ""
-        - os: macos-latest
-          target: aarch64-apple-darwin
-          artifact_name: disk-hog-backup-macos-aarch64
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          artifact_name: disk-hog-backup-macos
           binary_suffix: ""
     runs-on: ${{ matrix.os }}
+    env:
+      TARGETS: ${{ matrix.targets }}
+      BINARY: disk-hog-backup${{ matrix.binary_suffix }}
     steps:
     - uses: actions/checkout@v7
     - uses: dtolnay/rust-toolchain@master
       with:
         toolchain: ${{ needs.get-rust-version.outputs.rust-version }}
-        targets: ${{ matrix.target }}
+        targets: ${{ matrix.targets }}
     - uses: Swatinem/rust-cache@v2
       with:
-        key: ${{ matrix.target }}
+        key: ${{ matrix.artifact_name }}
     - name: Install musl tools
-      if: matrix.target == 'x86_64-unknown-linux-musl'
+      if: runner.os == 'Linux'
       run: |
         sudo apt-get update
         sudo apt-get install -y musl-tools
@@ -111,20 +111,30 @@ jobs:
         sed -i.bak "s/0\\.0\\.0-git/$VERSION/" Cargo.toml Cargo.lock
         rm Cargo.toml.bak Cargo.lock.bak
     - name: Build
-      run: cargo build --target ${{ matrix.target }} --release
-    # On the runner's own platform (so the x86_64 macOS build is tested as
-    # aarch64)
+      shell: bash
+      run: |
+        for target in ${TARGETS//,/ }; do
+          cargo build --target "$target" --release
+        done
+    # On the runner's own platform (so on macOS only the Apple Silicon half
+    # is tested)
     - name: Test
       run: cargo test --verbose --release --no-fail-fast
     - name: Package Binaries
       shell: bash
       run: |
-        BINARIES="disk-hog-backup${{ matrix.binary_suffix }}"
-        cd "target/${{ matrix.target }}/release"
-        if [[ "${{ runner.os }}" == "Windows" ]]; then
-          7z a "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip" $BINARIES
+        mkdir package
+        if [[ "${{ runner.os }}" == "macOS" ]]; then
+          lipo -create -output "package/$BINARY" target/*-apple-darwin/release/"$BINARY"
+          lipo -info "package/$BINARY"
         else
-          tar -czvf "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.tar.gz" $BINARIES
+          cp "target/$TARGETS/release/$BINARY" package/
+        fi
+        cd package
+        if [[ "${{ runner.os }}" == "Windows" ]]; then
+          7z a "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip" "$BINARY"
+        else
+          tar -czvf "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.tar.gz" "$BINARY"
         fi
     - name: Upload Build Artifact
       uses: actions/upload-artifact@v7

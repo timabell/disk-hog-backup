@@ -10,8 +10,7 @@ The [releases page](https://github.com/timabell/disk-hog-backup/releases) has an
 |---|---|
 | Linux (x86_64) | `disk-hog-backup-linux-x86_64.tar.gz` |
 | Windows (x86_64) | `disk-hog-backup-windows-x86_64.zip` |
-| macOS (Apple Silicon) | `disk-hog-backup-macos-aarch64.tar.gz` |
-| macOS (Intel) | `disk-hog-backup-macos-x86_64.tar.gz` |
+| macOS (Apple Silicon and Intel) | `disk-hog-backup-macos.tar.gz` |
 
 Unpack it and put the program on your `PATH`, for example on Linux or macOS:
 
