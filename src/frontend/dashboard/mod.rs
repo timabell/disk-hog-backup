@@ -18,15 +18,14 @@ mod render;
 
 pub use render::{View, render};
 
-use super::plain::format_record;
-use super::{Display, FileRecord, LogRecord};
+use super::plain::format_event;
+use crate::events::{Event, FileRecord, Frontend};
 use crate::report::backup_stats::BackupStats;
 use crate::report::counters::Snapshot;
 use render::{HEIGHT, RATE_OPS, RECENT_FILES, steady_rate};
 
 pub struct Dashboard<B: Backend> {
 	terminal: Terminal<B>,
-	stats: BackupStats,
 	/// Samples over the last `window`, oldest first
 	samples: VecDeque<Snapshot>,
 	window: Duration,
@@ -36,15 +35,21 @@ pub struct Dashboard<B: Backend> {
 }
 
 impl Dashboard<CrosstermBackend<Stderr>> {
-	/// A dashboard on stderr, or None if the terminal can't be set up
-	pub fn on_stderr(stats: BackupStats, window: Duration) -> Option<Self> {
+	/// A dashboard on stderr, or None if stdout and stderr aren't both
+	/// terminals (so it never mixes into redirected output), or the
+	/// terminal can't be set up
+	pub fn on_stderr(window: Duration) -> Option<Self> {
+		use std::io::IsTerminal;
+		if !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
+			return None;
+		}
 		let backend = CrosstermBackend::new(std::io::stderr());
-		Self::new(backend, stats, window)
+		Self::new(backend, window)
 	}
 }
 
 impl<B: Backend> Dashboard<B> {
-	pub fn new(backend: B, stats: BackupStats, window: Duration) -> Option<Self> {
+	pub fn new(backend: B, window: Duration) -> Option<Self> {
 		let terminal = Terminal::with_options(
 			backend,
 			TerminalOptions {
@@ -55,7 +60,6 @@ impl<B: Backend> Dashboard<B> {
 		let width = terminal.size().ok()?.width;
 		Some(Dashboard {
 			terminal,
-			stats,
 			samples: VecDeque::new(),
 			window,
 			recent: VecDeque::new(),
@@ -64,8 +68,8 @@ impl<B: Backend> Dashboard<B> {
 		})
 	}
 
-	fn view(&mut self) -> View {
-		let snapshot = self.stats.counters().snapshot();
+	fn view(&mut self, stats: &BackupStats) -> View {
+		let snapshot = stats.counters().snapshot();
 		self.samples.push_back(snapshot.clone());
 		while self
 			.samples
@@ -81,36 +85,41 @@ impl<B: Backend> Dashboard<B> {
 				*max = Some(max.map_or(rate, |max| max.max(rate)));
 			}
 		}
-		let (total_bytes, total_files) = self.stats.totals();
-		let (sets, deleted) = self.stats.sets();
+		let (total_bytes, total_files) = stats.totals();
+		let (sets, deleted) = stats.sets();
 		View {
-			set_name: self.stats.session_id().to_string(),
-			destination: self.stats.output_dir().display().to_string(),
+			set_name: stats.session_id().to_string(),
+			destination: stats.output_dir().display().to_string(),
 			now,
 			run: snapshot,
 			total_bytes,
 			total_files,
-			skipped: self.stats.skipped(),
-			free: self.stats.live_available(),
+			skipped: stats.skipped(),
+			free: stats.live_available(),
 			unwritten: super::meminfo::unwritten_bytes(),
 			sets,
 			deleted,
 			max_rates: self.max_rates,
-			settings: self.stats.settings(),
+			settings: stats.settings(),
 			recent: self.recent.iter().cloned().collect(),
-			current: self.stats.current_file(),
+			current: stats.current_file(),
 		}
 	}
 }
 
-impl<B: Backend + Send> Display for Dashboard<B> {
-	fn records(&mut self, records: &[LogRecord]) {
+impl<B: Backend + Send> Frontend for Dashboard<B> {
+	fn describe(&self) -> String {
+		format!("dashboard, {}s window", self.window.as_secs_f64())
+	}
+
+	fn events(&mut self, events: &[Event], _stats: &BackupStats) {
 		if let Ok(size) = self.terminal.size() {
 			self.width = size.width.max(1);
 		}
-		let lines: Vec<Line> = records
+		let lines: Vec<Line> = events
 			.iter()
-			.map(|record| Line::raw(format_record(record)))
+			.flat_map(format_event)
+			.map(Line::raw)
 			.collect();
 		// Long lines wrap rather than being cut off, so the log stays whole
 		let height: usize = lines
@@ -124,8 +133,8 @@ impl<B: Backend + Send> Display for Dashboard<B> {
 				ratatui::widgets::Widget::render(paragraph, buf.area, buf);
 			});
 
-		for record in records {
-			if let LogRecord::File(file) = record {
+		for event in events {
+			if let Event::File(file) = event {
 				self.recent.push_back(file.clone());
 				if self.recent.len() > RECENT_FILES {
 					self.recent.pop_front();
@@ -134,13 +143,13 @@ impl<B: Backend + Send> Display for Dashboard<B> {
 		}
 	}
 
-	fn redraw(&mut self) {
-		let view = self.view();
+	fn redraw(&mut self, stats: &BackupStats) {
+		let view = self.view(stats);
 		let _ = self.terminal.draw(|frame| render(frame, &view));
 	}
 
-	fn finish(&mut self) {
-		self.redraw();
+	fn finish(&mut self, stats: &BackupStats) {
+		self.redraw(stats);
 		// Leave the dashboard on screen and carry on below it
 		let area = self.terminal.get_frame().area();
 		let _ = self

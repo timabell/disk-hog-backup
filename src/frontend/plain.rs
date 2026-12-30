@@ -1,4 +1,4 @@
-//! Plain output: a line per record, buffered, with the one-line progress
+//! Plain output: a line per event, buffered, with a one-line progress
 //! display redrawn under them on a timer when stderr is a terminal.
 
 use std::io::{BufWriter, IsTerminal, Stderr, Write};
@@ -6,23 +6,27 @@ use std::time::Duration;
 
 use bytesize::ByteSize;
 
-use super::{Display, LogRecord};
+use crate::events::{Event, FileRecord, Frontend};
 use crate::report::backup_stats::{BackupStats, format_duration};
 
-pub struct PlainDisplay {
+pub struct PlainFrontend {
 	out: BufWriter<Stderr>,
-	stats: BackupStats,
 	/// Whether to draw the progress display
 	terminal: bool,
 	/// Whether the progress display is on screen, to be cleared first
 	progress_shown: bool,
 }
 
-impl PlainDisplay {
-	pub fn new(stats: BackupStats) -> Self {
-		PlainDisplay {
+impl Default for PlainFrontend {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+impl PlainFrontend {
+	pub fn new() -> Self {
+		PlainFrontend {
 			out: BufWriter::new(std::io::stderr()),
-			stats,
 			terminal: std::io::stderr().is_terminal(),
 			progress_shown: false,
 		}
@@ -36,30 +40,34 @@ impl PlainDisplay {
 	}
 }
 
-impl Display for PlainDisplay {
-	fn records(&mut self, records: &[LogRecord]) {
+impl Frontend for PlainFrontend {
+	fn describe(&self) -> String {
+		"plain lines".to_string()
+	}
+
+	fn events(&mut self, events: &[Event], _stats: &BackupStats) {
 		self.clear_progress();
-		for record in records {
-			let _ = writeln!(self.out, "{}", format_record(record));
+		for event in events {
+			for line in format_event(event) {
+				let _ = writeln!(self.out, "{}", line);
+			}
 		}
 		if !self.terminal {
 			let _ = self.out.flush();
 		}
 	}
 
-	fn redraw(&mut self) {
+	fn redraw(&mut self, stats: &BackupStats) {
 		if self.terminal {
 			self.clear_progress();
 			// A line wider than the terminal wraps, and clearing it would
 			// only clear the last row
-			let width = ratatui::crossterm::terminal::size()
-				.map(|(columns, _)| columns as usize)
-				.unwrap_or(80);
+			let width = terminal_width().unwrap_or(80);
 			let line = format_progress(
-				self.stats.totals().0,
-				self.stats.bytes_processed(),
-				self.stats.elapsed(),
-				self.stats.live_available(),
+				stats.totals().0,
+				stats.bytes_processed(),
+				stats.elapsed(),
+				stats.live_available(),
 			);
 			let line = truncate(&line, width.saturating_sub(1));
 			let _ = write!(self.out, "{}", line);
@@ -68,9 +76,9 @@ impl Display for PlainDisplay {
 		let _ = self.out.flush();
 	}
 
-	fn finish(&mut self) {
+	fn finish(&mut self, stats: &BackupStats) {
 		if self.terminal {
-			self.redraw();
+			self.redraw(stats);
 			let _ = writeln!(self.out);
 			self.progress_shown = false;
 		}
@@ -78,27 +86,91 @@ impl Display for PlainDisplay {
 	}
 }
 
-/// A record as one line of the log
-pub fn format_record(record: &LogRecord) -> String {
-	match record {
-		LogRecord::Message(text) => text.clone(),
-		LogRecord::File(file) => {
-			let detail = if file.detail.is_empty() {
-				String::new()
-			} else {
-				format!(" ({})", file.detail)
-			};
-			format!(
-				"  {:<9} {:<6} {:>10} {:>9}  {}{}",
-				file.case.label(),
-				file.outcome.label(),
-				ByteSize(file.size).to_string(),
-				format_elapsed(file.elapsed),
-				file.path.display(),
-				detail
-			)
-		}
+/// The terminal's width in columns, if stderr is one
+fn terminal_width() -> Option<usize> {
+	#[cfg(unix)]
+	{
+		rustix::termios::tcgetwinsize(std::io::stderr())
+			.ok()
+			.map(|size| size.ws_col as usize)
+			.filter(|&columns| columns > 0)
 	}
+	#[cfg(not(unix))]
+	{
+		None
+	}
+}
+
+/// An event as lines of the log
+pub fn format_event(event: &Event) -> Vec<String> {
+	match event {
+		Event::DiskSpaceBefore(space) => vec![
+			"Target disk space before backup:".to_string(),
+			format!("  Total:     {}", ByteSize(space.total)),
+			format!("  Available: {}", ByteSize(space.available)),
+			format!("  Used:      {}", ByteSize(space.used)),
+			String::new(),
+		],
+		Event::ExistingSets(sets) if sets.is_empty() => vec![
+			"No existing backup sets found, all files will be copied.".to_string(),
+			String::new(),
+		],
+		Event::ExistingSets(sets) => {
+			let mut lines =
+				vec!["Backup sets available for hard-linking (newest first):".to_string()];
+			lines.extend(sets.iter().map(|set| format!("  {}", set.display())));
+			lines.push(String::new());
+			lines
+		}
+		Event::SetStarted { source, set } => vec![format!(
+			"backing up folder {} into {}",
+			source.display(),
+			set.display()
+		)],
+		Event::SizeCheckSkipped => {
+			vec!["Skipping total size calculation, progress will not show an ETA".to_string()]
+		}
+		Event::SizeCheckStarted => vec!["Calculating total size...".to_string()],
+		Event::SizeChecked {
+			bytes,
+			files,
+			elapsed,
+		} => vec![format!(
+			"Total size: {} ({} bytes, {} files) - calculated in {:.2}s",
+			ByteSize(*bytes),
+			bytes,
+			files,
+			elapsed.as_secs_f64()
+		)],
+		Event::File(file) => vec![format_file(file)],
+		Event::Message(text) => vec![text.clone()],
+		Event::Warning(text) => vec![format!("Warning: {}", text)],
+		Event::Md5Saved { list, checksum } => vec![
+			String::new(),
+			format!("MD5 hashes saved to: {}", list.display()),
+			format!("MD5 checksum saved to: {}", checksum.display()),
+		],
+		Event::Flushing => vec!["Flushing writes to the backup disk...".to_string()],
+		Event::StatsSaved(path) => vec![format!("Backup Statistics saved to: {}", path.display())],
+	}
+}
+
+/// A file backed up, as one line of the log
+pub fn format_file(file: &FileRecord) -> String {
+	let detail = if file.detail.is_empty() {
+		String::new()
+	} else {
+		format!(" ({})", file.detail)
+	};
+	format!(
+		"  {:<9} {:<6} {:>10} {:>9}  {}{}",
+		file.case.label(),
+		file.outcome.label(),
+		ByteSize(file.size).to_string(),
+		format_elapsed(file.elapsed),
+		file.path.display(),
+		detail
+	)
 }
 
 /// How long a file took, to a precision that makes slow ones stand out
@@ -202,7 +274,7 @@ fn format_rate(bytes_per_sec: f64) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::output::{FileRecord, Outcome};
+	use crate::events::{FileRecord, Outcome};
 	use crate::report::counters::FileCase;
 	use std::path::PathBuf;
 
@@ -308,16 +380,16 @@ mod tests {
 
 	#[test]
 	fn file_record_line() {
-		let record = LogRecord::File(FileRecord {
+		let record = FileRecord {
 			path: PathBuf::from("Pictures/IMG_4410.jpg"),
 			case: FileCase::Unchanged,
 			outcome: Outcome::Linked,
 			size: 4_100_000,
 			elapsed: Duration::from_micros(300),
 			detail: "from dhb-set-20261221-091500".into(),
-		});
+		};
 		assert_eq!(
-			format_record(&record),
+			format_file(&record),
 			"  unchanged linked    3.9 MiB    300 µs  Pictures/IMG_4410.jpg (from dhb-set-20261221-091500)"
 		);
 	}

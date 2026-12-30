@@ -1,6 +1,9 @@
 use bytesize::ByteSize;
 use clap::Parser;
-use disk_hog_backup::backup::{BackupOptions, backup};
+use disk_hog_backup::backup::{BackupOptions, BackupResult, backup};
+use disk_hog_backup::events::Frontend;
+use disk_hog_backup::frontend::dashboard::Dashboard;
+use disk_hog_backup::frontend::plain::PlainFrontend;
 use std::process;
 
 #[derive(Parser)]
@@ -69,15 +72,44 @@ fn main() {
 		full_hash: args.full_hash,
 		memory_limit: args.memory_limit,
 		flush_interval: args.flush_interval,
-		dashboard: !args.no_dashboard,
-		dashboard_window: std::time::Duration::from_secs_f64(args.dashboard_window.max(0.2)),
+	};
+	let window = std::time::Duration::from_secs_f64(args.dashboard_window.max(0.2));
+	let frontend: Box<dyn Frontend> = match (!args.no_dashboard)
+		.then(|| Dashboard::on_stderr(window))
+		.flatten()
+	{
+		Some(dashboard) => Box::new(dashboard),
+		None => Box::new(PlainFrontend::new()),
 	};
 
-	match backup(&args.source, &args.destination, &options) {
-		Ok(_) => (),
+	match backup(&args.source, &args.destination, &options, frontend) {
+		Ok(result) => print_result(&result),
 		Err(e) => {
 			eprintln!("\nBackup failed: {}", e);
 			process::exit(1);
+		}
+	}
+}
+
+/// The summary, and warnings about what wasn't backed up
+fn print_result(result: &BackupResult) {
+	eprintln!();
+	for line in &result.summary {
+		eprintln!("{}", line);
+	}
+	if !result.vanished.is_empty() {
+		eprintln!("\nWarning: The following paths vanished during processing");
+		for path in &result.vanished {
+			eprintln!("{}", path.display());
+		}
+	}
+	if !result.inaccessible.is_empty() {
+		eprintln!(
+			"\nWarning: The following {} paths were inaccessible (permission denied):",
+			result.inaccessible.len()
+		);
+		for path in &result.inaccessible {
+			eprintln!("  {}", path.display());
 		}
 	}
 }

@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::md5_store::Md5Store;
-use crate::disk_space::DiskSpace;
-use crate::output::Log;
+use crate::events::Log;
 use crate::report::backup_stats::BackupStats;
 
 /// Everything the walk needs across files: the sets to link from, the new
@@ -30,13 +29,14 @@ impl BackupContext {
 		backup_root: &Path,
 		existing_sets: ExistingSets,
 		session_id: &str,
-		initial_disk_space: Option<DiskSpace>,
+		stats: BackupStats,
+		log: Log,
 	) -> Self {
 		BackupContext {
 			existing_sets,
 			new_md5_store: Md5Store::new(backup_root, session_id),
-			stats: BackupStats::new(backup_root, session_id, initial_disk_space),
-			log: Log::direct(),
+			stats,
+			log,
 			this_run: HashMap::new(),
 			buffer: Vec::new(),
 		}
@@ -46,7 +46,8 @@ impl BackupContext {
 		self.new_md5_store.estimated_size()
 	}
 
-	pub fn save_md5_store(&self) -> io::Result<()> {
+	/// Returns the paths of the MD5 list and its checksum
+	pub fn save_md5_store(&self) -> io::Result<(PathBuf, PathBuf)> {
 		self.new_md5_store.save()
 	}
 
