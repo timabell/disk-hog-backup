@@ -18,7 +18,8 @@ mod render;
 
 pub use render::{View, render};
 
-use disk_hog_backup_core::events::{Event, FileRecord, Frontend};
+use disk_hog_backup_core::events::{Event, FileRecord};
+use disk_hog_backup_core::frontend::Frontend;
 use disk_hog_backup_core::report::backup_stats::BackupStats;
 use disk_hog_backup_core::report::counters::Snapshot;
 use disk_hog_backup_core::report::log::format_event;

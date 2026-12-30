@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use bytesize::ByteSize;
 
-use crate::events::{Event, FileRecord, Frontend};
+use crate::events::{Event, FileRecord};
+use crate::frontend::Frontend;
 use crate::report::backup_stats::BackupStats;
 
 /// An event as lines of the log

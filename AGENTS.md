@@ -28,7 +28,9 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
 ### Module Structure (core)
 
 - `backup.rs` - One backup run: load existing sets, create the `wip_` set, copy, sync, rename, save stats
-- `events.rs` - `Event`, the `Frontend` trait, and the output thread that hands events to the frontend (ADR-007)
+- `events.rs` - `Event`: what a run tells its frontend
+- `frontend.rs` - The `Frontend` trait, and `Silent`
+- `output.rs` - The output thread that hands events to the frontend, and the `Log` the engine sends them through (ADR-007)
 - `error.rs` - `BackupError`; inside the engine it travels as an `io::Error`'s payload
 - `context.rs` - `BackupContext`, the state carried through the walk, and `CopyConfig`
 - `source/` - The source being backed up

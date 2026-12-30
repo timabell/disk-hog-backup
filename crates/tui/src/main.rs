@@ -8,7 +8,7 @@ use clap::Parser;
 use disk_hog_backup::args::BackupArgs;
 use disk_hog_backup::plain::PlainFrontend;
 use disk_hog_backup::run::run;
-use disk_hog_backup_core::events::Frontend;
+use disk_hog_backup_core::frontend::Frontend;
 use std::time::Duration;
 
 use dashboard::Dashboard;

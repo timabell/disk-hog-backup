@@ -2,7 +2,7 @@
 //! the end, every warning again, and the exit status
 
 use disk_hog_backup_core::backup::backup;
-use disk_hog_backup_core::events::Frontend;
+use disk_hog_backup_core::frontend::Frontend;
 
 use crate::args::BackupArgs;
 use disk_hog_backup_core::report::log::format_warnings;
