@@ -22,6 +22,7 @@ use crate::backup_sets::backup_stats::BackupStats;
 use crate::backup_sets::existing_sets::{ExistingSetFile, ExistingSets};
 use crate::backup_sets::md5_store::Md5Store;
 use crate::dhcopy::copy_folder::CopyConfig;
+use crate::dhcopy::flush::Flusher;
 use crate::disk_space::DiskSpace;
 use crate::report::counters::{Counters, FileCase, Op};
 
@@ -298,7 +299,7 @@ pub fn copy_file(
 		}
 	} else {
 		// Large files: read, hash and write in one pass
-		match stream_copy(src_path, dst_path, &context.stats)? {
+		match stream_copy(src_path, dst_path, config, &context.stats)? {
 			Some((hash, written)) => (hash, Some(written)),
 			None => return Ok(()), // vanished
 		}
@@ -341,7 +342,7 @@ pub fn copy_file(
 
 	if !matches!(placed, Placed::Linked { .. }) {
 		if written.is_none() {
-			write_from_memory(dst_path, &context.buffer, &context.stats)?;
+			write_from_memory(dst_path, &context.buffer, config, &context.stats)?;
 		}
 		copy_file_metadata(src_metadata, dst_path, &context.stats)?;
 	}
@@ -532,13 +533,14 @@ fn open_source(src_path: &Path, stats: &BackupStats) -> io::Result<Option<File>>
 fn stream_copy(
 	src_path: &Path,
 	dst_path: &Path,
+	config: &CopyConfig,
 	stats: &BackupStats,
 ) -> io::Result<Option<([u8; 16], Written)>> {
 	let counters = stats.counters();
 	let Some(mut src) = open_source(src_path, stats)? else {
 		return Ok(None);
 	};
-	let mut dst = SparseWriter::create(dst_path, stats)?;
+	let mut dst = SparseWriter::create(dst_path, config, stats)?;
 	let mut hasher = Hasher::new();
 	let mut buffer = vec![0; CHUNK_SIZE];
 
@@ -570,8 +572,13 @@ fn stream_copy(
 	}
 }
 
-fn write_from_memory(dst_path: &Path, data: &[u8], stats: &BackupStats) -> io::Result<Written> {
-	let mut dst = SparseWriter::create(dst_path, stats)?;
+fn write_from_memory(
+	dst_path: &Path,
+	data: &[u8],
+	config: &CopyConfig,
+	stats: &BackupStats,
+) -> io::Result<Written> {
+	let mut dst = SparseWriter::create(dst_path, config, stats)?;
 	dst.write(data)?;
 	dst.finish()
 }
@@ -603,11 +610,12 @@ struct SparseWriter<'a> {
 	/// Logical length so far, holes included
 	position: u64,
 	written: Written,
+	flusher: Flusher,
 	stats: &'a BackupStats,
 }
 
 impl<'a> SparseWriter<'a> {
-	fn create(dst_path: &Path, stats: &'a BackupStats) -> io::Result<Self> {
+	fn create(dst_path: &Path, config: &CopyConfig, stats: &'a BackupStats) -> io::Result<Self> {
 		let file = stats
 			.counters()
 			.time(Op::DstMeta, || File::create(dst_path))?;
@@ -615,6 +623,7 @@ impl<'a> SparseWriter<'a> {
 			file,
 			position: 0,
 			written: Written::default(),
+			flusher: Flusher::new(config.options.flush_interval),
 			stats,
 		})
 	}
@@ -628,6 +637,12 @@ impl<'a> SparseWriter<'a> {
 					self.written
 						.add(self.stats.counters(), start.elapsed(), range.len() as u64);
 					self.position += range.len() as u64;
+					let start = Instant::now();
+					if self.flusher.after_write(&self.file, self.position)? {
+						// Waiting for the backup disk to take earlier writes
+						self.written
+							.add_time(self.stats.counters(), start.elapsed());
+					}
 				}
 				Region::Hole(len) => {
 					self.file.seek(SeekFrom::Current(len as i64))?;
@@ -687,6 +702,12 @@ impl Written {
 		self.calls += 1;
 		self.nanos += elapsed.as_nanos() as u64;
 		self.bytes += bytes;
+	}
+
+	/// Time spent on the writes without another call, e.g. flushing
+	fn add_time(&mut self, counters: &Counters, elapsed: std::time::Duration) {
+		counters.add_time(Op::Write, elapsed);
+		self.nanos += elapsed.as_nanos() as u64;
 	}
 
 	/// The copy these writes made was thrown away

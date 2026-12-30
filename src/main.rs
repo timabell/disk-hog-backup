@@ -34,6 +34,12 @@ struct Args {
 	/// a link afterwards if the content was already backed up
 	#[arg(long, default_value = "64MiB", value_parser = parse_size)]
 	memory_limit: u64,
+
+	/// Start writing each copy out to the backup disk every this many bytes,
+	/// rather than leaving it all to the OS, so progress shows the disk's
+	/// real speed. 0 leaves it to the OS and the sync at the end. Linux only
+	#[arg(long, default_value = "256MiB", value_parser = parse_size)]
+	flush_interval: u64,
 }
 
 fn parse_size(value: &str) -> Result<u64, String> {
@@ -53,6 +59,7 @@ fn main() {
 		skip_size_check: args.no_size_check,
 		full_hash: args.full_hash,
 		memory_limit: args.memory_limit,
+		flush_interval: args.flush_interval,
 	};
 
 	match backup(&args.source, &args.destination, &options) {

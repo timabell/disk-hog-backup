@@ -1888,6 +1888,32 @@ fn test_large_files_whose_content_exists_are_linked() -> io::Result<()> {
 }
 
 #[test]
+fn test_backup_with_frequent_flushes() -> io::Result<()> {
+	let source = create_tmp_folder("flush_source")?;
+	let backup_root = create_tmp_folder("flush_backups")?;
+	let content: String = (0..20_000).map(|i| format!("{i},")).collect();
+	create_test_file(&source, "streamed.txt", &content)?;
+	create_test_file(&source, "small.txt", "small")?;
+
+	disk_hog_backup_cmd()
+		.arg("--source")
+		.arg(&source)
+		.arg("--destination")
+		.arg(&backup_root)
+		.arg("--memory-limit")
+		.arg("4KiB")
+		.arg("--flush-interval")
+		.arg("8KiB")
+		.assert()
+		.success();
+
+	let set = get_backup_sets(&backup_root)?[0].path();
+	assert_eq!(fs::read_to_string(set.join("streamed.txt"))?, content);
+	assert_eq!(fs::read_to_string(set.join("small.txt"))?, "small");
+	Ok(())
+}
+
+#[test]
 fn test_fails_early_when_existing_set_has_no_md5_list() -> io::Result<()> {
 	// Without the MD5 list we can't hardlink, so we'd silently copy everything.
 	let source = create_tmp_folder("no_md5_source")?;
