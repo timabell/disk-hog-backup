@@ -43,7 +43,8 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `ignore_patterns.rs` - `.dhbignore` file parsing
 - `backup_sets/` - The sets on the backup disk
   - `backup_set.rs` - Listing backup sets, dated by name (a `dhb-set-` folder without a valid date is an error)
-  - `set_manager.rs` - Weighted-random deletion for auto-delete
+  - `choose_set_to_delete.rs` - Which set auto-delete removes next, weighted-random
+  - `delete_set.rs` - Deleting a set, keeping its stats and log
   - `md5_store.rs` - MD5 hash file storage and lookup
   - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)
   - `set_namer.rs` - Timestamp-based naming (dhb-set-YYYYMMDD-HHMMSS)

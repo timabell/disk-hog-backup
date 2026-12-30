@@ -183,8 +183,8 @@
 			"description": "With `--auto-delete`, space is checked **just before each file is written**, not once at the start. Deleting is put off until it's really needed, so the most old sets survive.\n\nIt never deletes the set being made, nor the newest complete one."
 		},
 		{
-			"file": "crates/core/src/backup_sets/set_manager.rs",
-			"line": 34,
+			"file": "crates/core/src/backup_sets/choose_set_to_delete.rs",
+			"line": 36,
 			"title": "Which old set to delete",
 			"description": "Which set to delete is chosen at random, weighted by how close each set is to the one before it: weight = (1 / days since the previous set)^exponent.\n\nSets taken close together are the likeliest to go, so over time the survivors spread out: many recent sets, fewer older ones, like a hand-made rotation scheme, but with no schedule to configure. See [ADR-004](doc/adr/0004-automatic-space-management-and-testing-strategy.md) and [Space and auto-delete](doc/user/space-and-auto-delete.md)."
 		},

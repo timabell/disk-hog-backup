@@ -24,7 +24,7 @@ fn available_space(backup_root: &Path) -> io::Result<u64> {
 }
 
 /// Make room for `bytes` about to be written to the backup disk by deleting
-/// old backup sets (weighted random, see set_manager) until there is enough
+/// old backup sets (weighted random, see choose_set_to_delete) until there is enough
 /// space. Never deletes the current set or the most recent complete one.
 ///
 /// Fails if the data can't fit and there is nothing left to delete, rather
@@ -37,7 +37,7 @@ pub fn ensure_space(
 	current_backup_set: &Path,
 	context: &mut BackupContext,
 ) -> io::Result<()> {
-	use crate::backup_sets::set_manager;
+	use crate::backup_sets::{choose_set_to_delete, delete_set};
 
 	let wanted = bytes.saturating_add(SPACE_HEADROOM);
 	loop {
@@ -64,7 +64,7 @@ pub fn ensure_space(
 		let to_delete = context.stats.counters().time(Op::AutoDelete, || {
 			let sets = crate::backup_sets::backup_set::list_backup_sets(backup_root)?;
 			let mut rng = rand::rng();
-			set_manager::select_set_to_delete(&sets, &mut rng, 2.0, &exclude)
+			choose_set_to_delete::select_set_to_delete(&sets, &mut rng, 2.0, &exclude)
 		})?;
 
 		let Some(set) = to_delete else {
@@ -95,7 +95,7 @@ pub fn ensure_space(
 		context
 			.stats
 			.counters()
-			.time(Op::AutoDelete, || set_manager::delete_backup_set(&set.path))?;
+			.time(Op::AutoDelete, || delete_set::delete_backup_set(&set.path))?;
 		context.stats.add_deleted_set(set.name.clone());
 		context.existing_sets.remove_set(&set.path);
 		context
