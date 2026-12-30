@@ -137,11 +137,7 @@ struct SparseWriter<'a> {
 }
 
 impl<'a> SparseWriter<'a> {
-	fn create(
-		dst_path: &Path,
-		config: &CopyConfig,
-		stats: &'a BackupStats,
-	) -> io::Result<Self> {
+	fn create(dst_path: &Path, config: &CopyConfig, stats: &'a BackupStats) -> io::Result<Self> {
 		let file = stats
 			.counters()
 			.time(Op::DstMeta, || File::create(dst_path))?;
