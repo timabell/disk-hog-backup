@@ -73,6 +73,7 @@ Valid footers:
 
 The workspace has three crates: `crates/core` is the backup engine, which never prints and is driven through a `Frontend` it sends events to; `crates/cli` is the plain CLI and the parts the frontends share; `crates/tui` is the terminal dashboard. See [AGENTS.md](../../AGENTS.md) for what's where.
 
+* [A tour of the code](../../.tours/disk-hog-backup.tour), for the [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.codetour) extension: from running a backup to the finished set, the two frontends, and building on every platform. Its steps are anchored to line numbers, so move them when the code they point at moves.
 * [Outside-in-tests](https://pod.0x5.uk/25)
 * [Architecture Decision Records (ADRs)](../adr/)
 * [Threading Architecture](threading.md) - How each file is copied, on one thread

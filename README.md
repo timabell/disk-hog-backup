@@ -77,6 +77,8 @@ Each run's stats file (`dhb-set-…-stats.txt`, beside the set) ends with a desi
 
 See [doc/dev/development.md](doc/dev/development.md) for build instructions, testing, release process, and code design.
 
+For a guided walk through the code, open the project in VS Code with the [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.codetour) extension and start "A tour of disk-hog-backup" ([`.tours/disk-hog-backup.tour`](.tours/disk-hog-backup.tour)). It's written for anyone curious about how it works, not just contributors.
+
 # Alternative tools
 
 * [rclone](https://github.com/rclone/rclone) - focus on cloud sync but can presumably do local too
