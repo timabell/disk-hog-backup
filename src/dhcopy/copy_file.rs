@@ -193,7 +193,9 @@ struct LinkTarget<'a> {
 /// make that one look changed next time, and then this one, and so on. So
 /// such a copy is only linked to if its metadata already matches.
 enum SameMetadata {
-	NotNeeded,
+	/// Needed if another file backed up in this run is linked to the same
+	/// copy (e.g. two identical files, one of them since touched)
+	IfLinkedInThisRun,
 	/// A duplicate within this run: the other file is in the source
 	Needed,
 	/// Needed if the source still has a file at this path (copied rather
@@ -347,22 +349,33 @@ pub fn copy_file(
 	let mut differs_from = None;
 	for target in targets {
 		let counters = context.stats.counters();
-		let needs_same_metadata = match &target.needs_same_metadata {
-			SameMetadata::NotNeeded => false,
-			SameMetadata::Needed => true,
-			SameMetadata::IfSourceHas(path) => counters
-				.time(Op::SrcMeta, || fs::symlink_metadata(path))
-				.is_ok(),
-		};
-		if needs_same_metadata {
-			match counters.time(Op::DstMeta, || fs::metadata(&target.path)) {
-				Ok(metadata) if same_metadata(src_metadata, &metadata) => {}
-				Ok(_) => {
-					differs_from.get_or_insert(target.description);
-					continue;
-				}
+		let target_metadata = match target.metadata {
+			Some(metadata) => metadata.clone(),
+			None => match counters.time(Op::DstMeta, || fs::metadata(&target.path)) {
+				Ok(metadata) => metadata,
 				Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
 				Err(e) => return Err(e),
+			},
+		};
+		if !same_metadata(src_metadata, &target_metadata) {
+			let shared = match &target.needs_same_metadata {
+				SameMetadata::Needed => true,
+				SameMetadata::IfSourceHas(path) => counters
+					.time(Op::SrcMeta, || fs::symlink_metadata(path))
+					.is_ok(),
+				SameMetadata::IfLinkedInThisRun => {
+					context.this_run.get(&hash).is_some_and(|earlier| {
+						same_inode(
+							&target_metadata,
+							&current_backup_set.join(earlier),
+							counters,
+						)
+					})
+				}
+			};
+			if shared {
+				differs_from.get_or_insert(target.description);
+				continue;
 			}
 		}
 		match try_link(&target.path, dst_path, written.is_some(), &context.stats)? {
@@ -370,7 +383,12 @@ pub fn copy_file(
 				if let Some(written) = written {
 					written.wasted(context.stats.counters());
 				}
-				sync_hardlink_metadata(src_metadata, dst_path, target.metadata, &context.stats)?;
+				sync_hardlink_metadata(
+					src_metadata,
+					dst_path,
+					Some(&target_metadata),
+					&context.stats,
+				)?;
 				placed = Placed::Linked {
 					description: target.description,
 				};
@@ -406,6 +424,22 @@ pub fn copy_file(
 		},
 	);
 	Ok(())
+}
+
+/// Whether the file at `path` is the copy with `metadata`
+fn same_inode(metadata: &fs::Metadata, path: &Path, counters: &Counters) -> bool {
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::MetadataExt;
+		counters
+			.time(Op::DstMeta, || fs::metadata(path))
+			.is_ok_and(|other| other.dev() == metadata.dev() && other.ino() == metadata.ino())
+	}
+	#[cfg(not(unix))]
+	{
+		let _ = (metadata, path, counters);
+		false
+	}
 }
 
 /// The folders being backed up and backed up into
@@ -464,7 +498,7 @@ fn link_targets<'a>(
 			path,
 			description: format!("from {}", version.set_name()),
 			metadata,
-			needs_same_metadata: SameMetadata::NotNeeded,
+			needs_same_metadata: SameMetadata::IfLinkedInThisRun,
 		});
 	}
 
