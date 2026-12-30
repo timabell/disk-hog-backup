@@ -881,7 +881,7 @@ fn test_no_size_check_skips_size_calculation() -> io::Result<()> {
 	Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn test_ctrl_c_stops_at_once_leaving_the_wip_set() -> io::Result<()> {
 	use std::io::{BufRead, BufReader, Read};
