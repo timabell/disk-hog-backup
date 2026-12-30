@@ -82,8 +82,10 @@ pub fn calculate_deletion_weight(time_span_days: f64, exponent: f64) -> f64 {
 /// Select one backup set to delete using weighted random distribution
 ///
 /// Implements weighted algorithm from https://en.wikipedia.org/wiki/Backup_rotation_scheme
-/// based on time spans between backups. Older backups with larger gaps before them
-/// have higher deletion probability.
+/// based on time spans between backups: a set's weight is
+/// (1 / days since the previous set) ^ exponent, so sets taken soon after
+/// another are the most likely to go and the rest stay spread out over time.
+/// The oldest set counts its gap from the epoch, so it's almost never picked.
 ///
 /// Returns the selected set, or None if no sets can be deleted.
 /// Errors if the weights can't pick between deletable sets, which can't
