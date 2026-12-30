@@ -15,7 +15,7 @@
 	- Just-in-time deletion of old backups when disk space runs low
 	- Weighted-random selection that thins out backups taken close together, keeping the rest spread out over time
 	- Keeps as many backup versions as possible in available space
-- A plain log for scripts, or a live dashboard in the terminal (`disk-hog-backup-tui`), and a design report afterwards of where the time went
+- A live dashboard in the terminal, or a plain log for scripts, and a design report afterwards of where the time went
 
 # ⚠️ This is Beta software ⚠️
 
@@ -43,7 +43,7 @@ See [Getting started](doc/user/getting-started.md#install) for more ways to inst
 disk-hog-backup --source ~/Documents --destination /media/$USER/backup-disk/backups
 ```
 
-Or run `disk-hog-backup-tui` with the same options to watch it on a live dashboard in the terminal.
+In a terminal it shows a live dashboard of the run; otherwise, for example from a script or cron, it prints a plain log.
 
 Run it again whenever you want another backup: each run makes a new complete, browsable backup set in the destination, and only takes space for what changed. Add `--auto-delete` to delete old backups automatically when the disk fills up. Run `disk-hog-backup --help`, or see the [options reference](doc/user/options.md), for every option.
 

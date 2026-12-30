@@ -386,8 +386,8 @@ dependencies = [
  "disk-hog-backup-core",
  "libc",
  "rand",
+ "ratatui",
  "regex",
- "rustix",
  "same-file",
  "sysinfo",
 ]
@@ -407,19 +407,6 @@ dependencies = [
  "rustix",
  "same-file",
  "sysinfo",
- "tempfile",
-]
-
-[[package]]
-name = "disk-hog-backup-tui"
-version = "0.0.0-git"
-dependencies = [
- "assert_cmd",
- "bytesize",
- "clap",
- "disk-hog-backup",
- "disk-hog-backup-core",
- "ratatui",
  "tempfile",
 ]
 

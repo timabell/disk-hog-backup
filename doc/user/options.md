@@ -1,11 +1,8 @@
 # Options reference
 
 ```
-disk-hog-backup     --source <SOURCE> --destination <DESTINATION> [OPTIONS]
-disk-hog-backup-tui --source <SOURCE> --destination <DESTINATION> [OPTIONS]
+disk-hog-backup --source <SOURCE> --destination <DESTINATION> [OPTIONS]
 ```
-
-Both commands take every option here, except the dashboard's, which only `disk-hog-backup-tui` has.
 
 Sizes can be given as plain bytes or with a unit, such as `64MiB`, `1GiB` or `500MB`.
 
@@ -34,15 +31,18 @@ Sizes can be given as plain bytes or with a unit, such as `64MiB`, `1GiB` or `50
 |---|---|---|
 | `--memory-limit <SIZE>` | `64MiB` | Files up to this size are read into memory and hashed before anything is written, so one whose content is already backed up (moved, renamed, touched or a duplicate) is linked without being written. Larger files are written while they're hashed, and replaced by a link afterwards if their content turns out to be backed up already, which wastes the write. Raise it if the stats file shows a lot of waste and you have the memory; one file of up to this size is held in memory at a time. |
 | `--flush-interval <SIZE>` | `256MiB` | While copying a file, tell the OS to start writing it out to the backup disk every this many bytes, rather than holding it all in memory until the end. That keeps the rates and ETA true to the disk's speed, and stops a large backup filling memory with unwritten data. `0` turns it off, leaving it all to the OS and the sync at the end. Linux only. |
-| `--no-size-check` | off | Don't add up the size of the source before starting. That walk is only for the progress percentage and ETA, so skip it on large sources, or for unattended backups. |
 
-## Dashboard (`disk-hog-backup-tui` only)
+## Output
+
+The [live dashboard](output.md#the-live-dashboard) is shown when stdout and stderr are both terminals; otherwise the [plain log](output.md#the-plain-log) is printed.
 
 | Option | Default | |
 |---|---|---|
-| `--dashboard-window <SECONDS>` | `5` | How many seconds the [dashboard](output.md#the-live-dashboard)'s "now" figures cover. Shorter reacts faster; longer is steadier. |
-
-For plain lines instead of the dashboard, run `disk-hog-backup`. `disk-hog-backup-tui` prints them too when stdout and stderr aren't both terminals.
+| `--tui` | | Show the dashboard even when stdout or stderr isn't a terminal, for example with stdout redirected to a file. It needs stderr to be a terminal; if it can't start, the plain log is printed. |
+| `--no-tui` | | Print the plain log, even in a terminal. |
+| `--size-check` | | Add up the size of the source before starting even without the dashboard. Only the dashboard shows the percentage and ETA it's for, but the log and stats file get the source's total size and how long it took to add up. |
+| `--no-size-check` | off | With the dashboard, don't add up the size of the source before starting. That walk is only for the dashboard's percentage and ETA, so skip it on large sources. The plain log doesn't add it up unless you add `--size-check`. |
+| `--dashboard-window <SECONDS>` | `5` | How many seconds the dashboard's "now" figures cover. Shorter reacts faster; longer is steadier. |
 
 ## Other
 

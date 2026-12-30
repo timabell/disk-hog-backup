@@ -17,30 +17,30 @@
 		{
 			"file": "Cargo.toml",
 			"line": 1,
-			"title": "Three crates",
-			"description": "The project is a Cargo workspace of three crates:\n\n| Crate | What it is |\n|---|---|\n| `crates/core` (`disk-hog-backup-core`) | The **engine**. It never prints, reads input or knows about terminals or windows. |\n| `crates/cli` (`disk-hog-backup`) | The **plain command**: one log line per file and a progress line. Also the shared parts of the command-line frontends. |\n| `crates/tui` (`disk-hog-backup-tui`) | The **terminal dashboard**: the same command with a live dashboard drawn with ratatui. |\n\nThe split exists so that the engine can be driven by any user interface. The CLI has no dashboard code in it at all, and a graphical app would be just another frontend.\n\nOnly dependencies used by more than one crate are listed in the workspace; each crate's own are in its manifest."
+			"title": "Two crates",
+			"description": "The project is a Cargo workspace of two crates:\n\n| Crate | What it is |\n|---|---|\n| `crates/core` (`disk-hog-backup-core`) | The **engine**. It never prints, reads input or knows about terminals or windows. |\n| `crates/cli` (`disk-hog-backup`) | The **command**: a live dashboard drawn with ratatui in a terminal, or else just the log, a line per file. |\n\nThe split exists so that the engine can be driven by any user interface: a graphical app would be just another frontend.\n\nOnly dependencies used by more than one crate are listed in the workspace; each crate's own are in its manifest."
 		},
 		{
 			"file": "crates/cli/src/main.rs",
-			"line": 17,
+			"line": 53,
 			"title": "Where a run starts",
-			"description": "The plain command's `main` is two lines:\n\n1. parse the options;\n2. run the backup with the `PlainFrontend`, and exit with the status `run` returns.\n\nThe TUI's `main` is the same, with a dashboard instead of the plain frontend. Even the program's name and version are printed by the engine, as the first event, so they start the log file too."
+			"description": "`main` picks how to show the run, then runs it:\n\n1. parse the options;\n2. show the dashboard if stdout and stderr are both terminals, so it never ends up in a log file, unless `--tui` or `--no-tui` says otherwise;\n3. run the backup, adding up the source first for the dashboard, which is the only one to show a percentage and ETA (`--size-check` and `--no-size-check` override that), and exit with the status `run` returns.\n\nIf the dashboard can't start, it falls back to the plain log. Even the program's name and version are printed by the engine, as the first event, so they start the log file too."
 		},
 		{
 			"file": "crates/cli/src/args.rs",
 			"line": 8,
 			"title": "The options",
-			"description": "The command-line options, declared once with clap and flattened into both commands. Each has its help text right here, and [options.md](doc/user/options.md) in the user guide explains them at length.\n\n`options()` turns them into the engine's `BackupOptions`. The engine never sees the command line, so a graphical app could fill the same struct from tick boxes instead."
+			"description": "The command-line options, for the backup itself, declared with clap. How it's shown (`--tui`, `--no-tui`, `--no-size-check` and `--dashboard-window`) is in `main`. Each has its help text right here, and [options.md](doc/user/options.md) in the user guide explains them at length.\n\n`options()` turns them into the engine's `BackupOptions`. The engine never sees the command line, so a graphical app could fill the same struct from tick boxes instead."
 		},
 		{
 			"file": "crates/cli/src/run.rs",
-			"line": 14,
+			"line": 15,
 			"title": "Running a backup, from the command line",
-			"description": "This is the whole contract between a frontend and the engine:\n\n```rust\nbackup(source, destination, &options, frontend)\n    -> Result<BackupResult, BackupError>\n```\n\nThe command-line frontends then print the summary or the error, every warning from the run again so none are lost in the scrollback, and where the log is. They turn the outcome into an exit status: **0** for done, **1** for failed."
+			"description": "This is the whole contract between a frontend and the engine:\n\n```rust\nbackup(source, destination, &options, frontend)\n    -> Result<BackupResult, BackupError>\n```\n\nThen it prints the summary or the error, every warning from the run again so none are lost in the scrollback, and where the log is. It turns the outcome into an exit status: **0** for done, **1** for failed."
 		},
 		{
-			"file": "crates/tui/src/dashboard/mod.rs",
-			"line": 151,
+			"file": "crates/cli/src/dashboard/mod.rs",
+			"line": 145,
 			"title": "Ctrl-C",
 			"description": "There's no Ctrl-C handler. Ctrl-C stops the program at once, as it would any other, leaving the unfinished set as a `wip_` folder that later backups ignore.\n\nThe one thing that needed care is the cursor: ratatui hides it on every redraw unless it's given a position, so stopping part way would leave the terminal without one. The dashboard puts it on its own last line each time instead."
 		},
@@ -226,20 +226,14 @@
 		},
 		{
 			"file": "crates/cli/src/plain.rs",
-			"line": 45,
-			"title": "Frontend 1: plain lines",
-			"description": "The plain frontend prints each event as one or more lines on stderr, using the same lines as the log file, and, in a terminal, keeps a progress line below them, rewritten in place.\n\nIt's ideal for cron jobs and scripts. Its output is the same whether or not anyone is watching, apart from that progress line."
+			"line": 28,
+			"title": "Frontend 1: the plain log",
+			"description": "The plain frontend prints each event as one or more lines on stderr, as it happens, using the same lines as the log file. There's no progress line: the progress is the dashboard's job.\n\nIt's what cron jobs and scripts get, and its output is the same whether or not anyone is watching."
 		},
 		{
-			"file": "crates/tui/src/main.rs",
-			"line": 34,
-			"title": "Frontend 2: the dashboard, or not",
-			"description": "`disk-hog-backup-tui` draws the dashboard only when stdout and stderr are both terminals.\n\nWhen they aren't (for example when it runs from cron or with its output redirected), it falls back to the plain lines. That way a dashboard can never end up in a log file."
-		},
-		{
-			"file": "crates/tui/src/dashboard/render.rs",
+			"file": "crates/cli/src/dashboard/render.rs",
 			"line": 87,
-			"title": "Drawing the dashboard",
+			"title": "Frontend 2: the dashboard",
 			"description": "The dashboard is drawn **inline**, as a fixed-height area at the bottom of the terminal. The log scrolls above it into the normal scrollback, so nothing is lost when the run ends.\n\nDrawing is a pure function of a `View`, a plain struct of numbers sampled from the counters. That means the layout can be tested with made-up figures, without a terminal or a backup ([ADR-007](doc/adr/0007-live-dashboard.md))."
 		},
 		{

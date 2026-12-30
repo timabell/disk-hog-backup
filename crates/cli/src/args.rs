@@ -1,4 +1,4 @@
-//! The command-line options every frontend shares
+//! The command-line options for the backup itself
 
 use bytesize::ByteSize;
 use disk_hog_backup_core::options::BackupOptions;
@@ -17,11 +17,6 @@ pub struct BackupArgs {
 	/// Automatically delete old backups if space is low
 	#[arg(long)]
 	pub auto_delete: bool,
-
-	/// Skip adding up the size of the source before starting. Saves time on
-	/// large sources, but progress won't show a percentage or ETA
-	#[arg(long)]
-	pub no_size_check: bool,
 
 	/// Always hash source files to decide whether they changed, instead of
 	/// trusting a matching size and modification time
@@ -43,10 +38,12 @@ pub struct BackupArgs {
 }
 
 impl BackupArgs {
-	pub fn options(&self) -> BackupOptions {
+	/// The options to back up with, adding up the source first if
+	/// `size_check`, for a progress percentage and ETA
+	pub fn options(&self, size_check: bool) -> BackupOptions {
 		BackupOptions {
 			auto_delete: self.auto_delete,
-			skip_size_check: self.no_size_check,
+			skip_size_check: !size_check,
 			full_hash: self.full_hash,
 			memory_limit: self.memory_limit,
 			flush_interval: self.flush_interval,

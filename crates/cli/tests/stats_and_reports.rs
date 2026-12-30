@@ -134,7 +134,7 @@ Host: HOSTNAME
 
 Time:
   Started:  YYYY-MM-DD HH:MM:SS.mmm UTC
-  Size Calc: HH:MM:SS.mmm
+  Size Calc: skipped
   Finished: YYYY-MM-DD HH:MM:SS.mmm UTC
   Duration: HH:MM:SS.mmm
 

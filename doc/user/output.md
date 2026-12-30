@@ -7,11 +7,11 @@ It starts by printing:
 - the version, licence and home page, which also start the [log file](#the-log-file);
 - the backup disk's size and free space;
 - the existing backup sets it can link to, newest first, or that there are none and everything will be copied;
-- the size of the source, from adding it up first (skipped with `--no-size-check`, which also means no percentage or ETA).
+- with the dashboard, or with `--size-check`, the size of the source, from adding it up first for the percentage and ETA (skipped with `--no-size-check`).
 
 ## The live dashboard
 
-`disk-hog-backup-tui`, run in a terminal (stdout and stderr both terminals), shows a dashboard at the bottom of the terminal that's redrawn in place, with the log scrolling above it:
+In a terminal (stdout and stderr both terminals), or with `--tui`, it shows a dashboard at the bottom of the terminal that's redrawn in place, with the log scrolling above it:
 
 ```
  dhb-set-20261228-091500 → /media/me/backup-disk/backups ███████████░░░░░░░░░  54.2%  ETA 00:12:40
@@ -55,9 +55,9 @@ It starts by printing:
 
 If the terminal isn't tall enough for everything, only the Progress and Recent files panels are shown, or just Progress. It only displays: there are no keys to press. Ctrl-C stops the backup at once. When the backup finishes, the final dashboard is left on screen above the summary.
 
-## The log
+## The plain log
 
-`disk-hog-backup` prints one line per file, and in a terminal a progress line under them. So does `disk-hog-backup-tui` without a terminal, for example from cron, or when the output is redirected to a file:
+Without a terminal, for example from cron or with the output redirected to a file, or with `--no-tui`, it prints just the log, one line per file, as it happens. There's no progress line, and it doesn't add up the source first unless you add `--size-check`:
 
 ```
   unchanged linked    3.9 MiB    300 µs  Pictures/2026/12/IMG_4410.jpg (from dhb-set-20261227-091500)
@@ -98,7 +98,7 @@ If the backup fails, the warnings from before it failed are listed, followed by 
 
 ## The log file
 
-`<set>.log`, beside each set, has every line of the log as `disk-hog-backup` prints it (without the progress line, and whichever command you ran), then the summary and the warnings. While the backup runs it's `wip_<set>.log`, and it's renamed with the set. If the backup fails, it ends with the warnings and `Backup failed: …`, and keeps its `wip_` name beside the unfinished set.
+`<set>.log`, beside each set, has every line of the [plain log](#the-plain-log), whether or not the dashboard was shown, then the summary and the warnings. While the backup runs it's `wip_<set>.log`, and it's renamed with the set. If the backup fails, it ends with the warnings and `Backup failed: …`, and keeps its `wip_` name beside the unfinished set.
 
 It has a line for every file, so on a large source it can be hundreds of MB. `--auto-delete` keeps it when it deletes its set, like the stats file.
 

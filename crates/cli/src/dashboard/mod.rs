@@ -36,14 +36,8 @@ pub struct Dashboard<B: Backend> {
 }
 
 impl Dashboard<CrosstermBackend<Stderr>> {
-	/// A dashboard on stderr, or None if stdout and stderr aren't both
-	/// terminals (so it never mixes into redirected output), or the
-	/// terminal can't be set up
+	/// A dashboard on stderr, or None if the terminal can't be set up
 	pub fn on_stderr(window: Duration) -> Option<Self> {
-		use std::io::IsTerminal;
-		if !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
-			return None;
-		}
 		let backend = CrosstermBackend::new(std::io::stderr());
 		Self::new(backend, window)
 	}

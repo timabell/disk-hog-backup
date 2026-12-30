@@ -243,7 +243,7 @@ fn test_backup_set_naming() -> Result<(), Box<dyn std::error::Error>> {
 
 	assert!(output.status.success(), "backup command should succeed");
 
-	// Extract set name from stderr (all output goes to stderr for progress display)
+	// Extract set name from stderr, where all the output goes
 	let stderr = String::from_utf8(output.stderr)?;
 	let set_name = stderr
 		.lines()
@@ -936,11 +936,36 @@ fn test_backup_with_frequent_flushes() -> io::Result<()> {
 }
 
 #[test]
-fn test_no_size_check_skips_size_calculation() -> io::Result<()> {
-	// https://github.com/timabell/disk-hog-backup/issues/84
+fn test_plain_output_doesnt_add_up_the_source_first() -> io::Result<()> {
+	// Only the dashboard shows a percentage and ETA, so only it needs the
+	// total (https://github.com/timabell/disk-hog-backup/issues/84)
 	let source = create_tmp_folder("no_size_check_source")?;
 	let backup_root = create_tmp_folder("no_size_check_backups")?;
 	create_test_file(&source, "file.txt", "content")?;
+
+	disk_hog_backup_cmd()
+		.env("DHB_TEST_TIMESTAMP", "2026-01-01T10:00:00Z")
+		.arg("--source")
+		.arg(&source)
+		.arg("--destination")
+		.arg(&backup_root)
+		.assert()
+		.success();
+
+	let set = Path::new(&backup_root).join("dhb-set-20260101-100000");
+	assert_eq!(fs::read_to_string(set.join("file.txt"))?, "content");
+	let stats =
+		fs::read_to_string(Path::new(&backup_root).join("dhb-set-20260101-100000-stats.txt"))?;
+	assert!(stats.contains("Size Calc: skipped"), "Stats:\n{}", stats);
+	Ok(())
+}
+
+#[test]
+fn test_size_check_adds_up_the_source_first() -> io::Result<()> {
+	let source = create_tmp_folder("size_check_source")?;
+	let backup_root = create_tmp_folder("size_check_backups")?;
+	create_test_file(&source, "file.txt", "content")?;
+	create_test_file(&source, "sub/other.txt", "more")?;
 
 	let output = disk_hog_backup_cmd()
 		.env("DHB_TEST_TIMESTAMP", "2026-01-01T10:00:00Z")
@@ -948,21 +973,27 @@ fn test_no_size_check_skips_size_calculation() -> io::Result<()> {
 		.arg(&source)
 		.arg("--destination")
 		.arg(&backup_root)
-		.arg("--no-size-check")
+		.arg("--size-check")
 		.output()?;
 	assert!(output.status.success());
 	let stderr = String::from_utf8_lossy(&output.stderr);
+	let added_up = stderr.find("Total size: 11 B (11 bytes, 2 files)");
+	let first_file = stderr.find("  new       copied");
 	assert!(
-		!stderr.contains("Calculating total size"),
-		"Size calculation should be skipped:\n{}",
+		added_up.is_some() && added_up < first_file,
+		"The source should be added up before anything is backed up:\n{}",
 		stderr
 	);
 
-	let set = Path::new(&backup_root).join("dhb-set-20260101-100000");
-	assert_eq!(fs::read_to_string(set.join("file.txt"))?, "content");
 	let stats =
 		fs::read_to_string(Path::new(&backup_root).join("dhb-set-20260101-100000-stats.txt"))?;
-	assert!(stats.contains("Size Calc: skipped"), "Stats:\n{}", stats);
+	assert!(
+		regex::Regex::new(r"Size Calc: \d\d:\d\d:\d\d\.\d{3}")
+			.unwrap()
+			.is_match(&stats),
+		"Stats:\n{}",
+		stats
+	);
 	Ok(())
 }
 

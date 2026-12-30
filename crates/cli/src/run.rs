@@ -7,12 +7,18 @@ use disk_hog_backup_core::frontend::Frontend;
 use crate::args::BackupArgs;
 use disk_hog_backup_core::report::log::lines::format_warnings;
 
-/// Back up as `args` say, showing it with `frontend`, then show how it went:
+/// Back up as `args` say, adding up the source first if `size_check`,
+/// showing it with `frontend`, then show how it went:
 /// the summary or the error, with every warning repeated at the end, and
 /// where the log is.
 /// Returns the exit status: 0 for done, 1 for failed.
-pub fn run(args: &BackupArgs, frontend: Box<dyn Frontend>) -> i32 {
-	match backup(&args.source, &args.destination, &args.options(), frontend) {
+pub fn run(args: &BackupArgs, size_check: bool, frontend: Box<dyn Frontend>) -> i32 {
+	match backup(
+		&args.source,
+		&args.destination,
+		&args.options(size_check),
+		frontend,
+	) {
 		Ok(result) => {
 			eprintln!();
 			for line in &result.summary {

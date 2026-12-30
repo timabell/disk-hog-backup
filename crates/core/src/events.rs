@@ -50,8 +50,6 @@ pub enum Event {
 	ExistingSets(Vec<PathBuf>),
 	/// The new set has been created (with its `wip_` name) and copying starts
 	SetStarted { source: PathBuf, set: PathBuf },
-	/// Adding up the source was skipped (no percentage or ETA)
-	SizeCheckSkipped,
 	/// Adding up the source has started
 	SizeCheckStarted,
 	/// The source's size, and how long it took to add up

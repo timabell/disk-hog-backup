@@ -73,8 +73,8 @@ Read the design report at the end of the stats file: the time section and verdic
 - **Mostly hashing or source reads**: files are being read. Many `touched` files, `--full-hash`, or a first backup.
 - **Wasted writes**: large files that turned out to be backed up already. A higher `--memory-limit` avoids that for files up to the new limit.
 - **Final sync** taking long: the OS was holding a lot of unwritten data. A smaller `--flush-interval` spreads that out over the backup.
-- **Before it starts**, adding up the source: `--no-size-check` skips that.
+- **Before it starts**, adding up the source for the dashboard's percentage and ETA: `--no-size-check` skips that.
 
 ## The dashboard looks wrong or isn't shown
 
-The dashboard is `disk-hog-backup-tui`'s, and is only drawn when both stdout and stderr are terminals; otherwise it prints the plain log. If your terminal doesn't draw it well, run `disk-hog-backup` instead, with the same options. If the terminal is small, the dashboard shows fewer panels; make it taller to see them all.
+The dashboard is only drawn when both stdout and stderr are terminals, unless you add `--tui`; otherwise it prints the plain log. If your terminal doesn't draw it well, add `--no-tui` for the plain log. If the terminal is small, the dashboard shows fewer panels; make it taller to see them all.

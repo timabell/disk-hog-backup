@@ -21,7 +21,7 @@ For each file in the source, in this order:
    - a **duplicate**: the same content as another file in this backup.
 4. **Otherwise it's copied**: a **new** file, or one that **changed**.
 
-The log line for each file says which of these happened. See [What you see while it runs](output.md#the-log).
+The log line for each file says which of these happened. See [What you see while it runs](output.md#the-plain-log).
 
 ### Small and large files
 

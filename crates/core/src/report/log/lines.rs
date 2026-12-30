@@ -39,9 +39,6 @@ pub fn format_event(event: &Event) -> Vec<String> {
 			source.display(),
 			set.display()
 		)],
-		Event::SizeCheckSkipped => {
-			vec!["Skipping total size calculation, progress will not show an ETA".to_string()]
-		}
 		Event::SizeCheckStarted => vec!["Calculating total size...".to_string()],
 		Event::SizeChecked {
 			bytes,

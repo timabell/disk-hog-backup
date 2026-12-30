@@ -9,8 +9,8 @@ cargo build              # Build the project
 cargo test               # Run all tests
 cargo test <test_name>   # Run a single test
 ./lint.sh                # Run all linting (fmt, clippy, license check, yamllint)
-cargo run --bin disk-hog-backup -- --source <dir> --destination <dir>      # Run the plain CLI
-cargo run -- --source <dir> --destination <dir>                          # Run the TUI (the default)
+cargo run -- --source <dir> --destination <dir>            # Run it: the dashboard in a terminal
+cargo run -- --source <dir> --destination <dir> --no-tui   # Run it with the plain log
 ```
 
 ## Architecture Overview
@@ -22,8 +22,7 @@ Disk Hog Backup is a backup tool written in Rust that creates backups as normal 
 A Cargo workspace. The engine knows nothing about how it's shown, so other frontends (a desktop app later) can drive it.
 
 - `crates/core/` (`disk-hog-backup-core`) - The backup engine. Never prints or reads input: `backup()` takes a `Frontend`, sends `Event`s to the frontend, and returns a `BackupResult` or a typed `BackupError`. No terminal or UI dependencies.
-- `crates/cli/` (`disk-hog-backup`) - The plain CLI binary, and a library the TUI shares: the options (`args.rs`), the plain frontend: the log's lines and a progress line (`plain.rs`), and running a backup, the summary, the warnings again and the exit status (`run.rs`). No ratatui. The end-to-end tests are here.
-- `crates/tui/` (`disk-hog-backup-tui`) - The terminal dashboard binary: the CLI's options plus `--dashboard-window`. Falls back to the plain lines when stdout and stderr aren't both terminals.
+- `crates/cli/` (`disk-hog-backup`) - The command. `main.rs` picks the frontend: the dashboard when stdout and stderr are both terminals (or `--tui`), else the plain log (or `--no-tui`); only the dashboard has the source added up first, unless `--size-check` or `--no-size-check` says otherwise. Also the options (`args.rs`), the plain frontend, just the log's lines (`plain.rs`), and running a backup, the summary, the warnings again and the exit status (`run.rs`). The end-to-end tests are here.
 
 ### Module Structure (core)
 
@@ -67,7 +66,7 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `identity.rs` - Which physical disk a path is on (device, UUID, label)
   - `mount.rs` - Finding the mounted disk a path is on
 
-In the TUI, `dashboard/` is the ratatui inline dashboard: `mod.rs` samples the counters into a `View`, `render.rs` draws it (a pure function, tested with made-up numbers); `meminfo.rs` is data not yet written to disk (Linux).
+In the cli, `dashboard/` is the ratatui inline dashboard: `mod.rs` samples the counters into a `View`, `render.rs` draws it (a pure function, tested with made-up numbers); `meminfo.rs` is data not yet written to disk (Linux).
 
 ### Threading Model
 
@@ -83,7 +82,7 @@ Every disk call, read, write and hash is timed into `crates/core/src/report/coun
 
 ## Testing Approach
 
-Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `crates/cli/tests/*.rs`, with shared helpers in `crates/cli/tests/common/mod.rs`; the TUI has a few of its own in `crates/tui/tests/`.
+Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `crates/cli/tests/*.rs`, with shared helpers in `crates/cli/tests/common/mod.rs`.
 
 For background on this testing philosophy, see: https://0x5.uk/2024/03/27/why-do-automated-tests-matter/
 

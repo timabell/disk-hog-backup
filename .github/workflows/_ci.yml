@@ -60,8 +60,8 @@ jobs:
     - name: Check for unused dependencies
       run: cargo machete
 
-  # The two commands, disk-hog-backup and disk-hog-backup-tui, in one
-  # archive per platform (statically linked on Linux)
+  # The command, disk-hog-backup, in an archive per platform (statically
+  # linked on Linux)
   build:
     needs: get-rust-version
     strategy:
@@ -119,7 +119,7 @@ jobs:
     - name: Package Binaries
       shell: bash
       run: |
-        BINARIES="disk-hog-backup${{ matrix.binary_suffix }} disk-hog-backup-tui${{ matrix.binary_suffix }}"
+        BINARIES="disk-hog-backup${{ matrix.binary_suffix }}"
         cd "target/${{ matrix.target }}/release"
         if [[ "${{ runner.os }}" == "Windows" ]]; then
           7z a "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip" $BINARIES

@@ -251,9 +251,7 @@ fn copy_into_set(
 	let backup_root = Path::new(copy_config.backup_root);
 
 	// Calculate total size for progress tracking (0 = unknown)
-	if copy_config.options.skip_size_check {
-		context.log.send(Event::SizeCheckSkipped);
-	} else {
+	if !copy_config.options.skip_size_check {
 		context.log.send(Event::SizeCheckStarted);
 		let size_calc_start = std::time::Instant::now();
 		let totals = calculate_total_size(source_path, context.stats.counters())?;

@@ -7,19 +7,12 @@ repository.workspace = true
 description = "A tool for backing up to external disk, making best use of the available space"
 publish = false
 
-[lib]
-# The parts every command-line frontend shares: options, plain output,
-# running a backup and reporting how it went
-name = "disk_hog_backup"
-
 [dependencies]
 disk-hog-backup-core.workspace = true
 bytesize.workspace = true
 chrono.workspace = true
 clap.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["termios"] }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 
 [dev-dependencies]
 assert_cmd.workspace = true

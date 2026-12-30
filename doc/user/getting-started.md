@@ -4,7 +4,7 @@
 
 ### Release binary
 
-The [releases page](https://github.com/timabell/disk-hog-backup/releases) has an archive of the two commands for each platform:
+The [releases page](https://github.com/timabell/disk-hog-backup/releases) has an archive of the program for each platform:
 
 | Platform | Archive |
 |---|---|
@@ -13,14 +13,14 @@ The [releases page](https://github.com/timabell/disk-hog-backup/releases) has an
 | macOS (Apple Silicon) | `disk-hog-backup-macos-aarch64.tar.gz` |
 | macOS (Intel) | `disk-hog-backup-macos-x86_64.tar.gz` |
 
-Unpack it and put the programs on your `PATH`, for example on Linux or macOS:
+Unpack it and put the program on your `PATH`, for example on Linux or macOS:
 
 ```sh
 tar -xzf disk-hog-backup-linux-x86_64.tar.gz
-sudo mv disk-hog-backup disk-hog-backup-tui /usr/local/bin/
+sudo mv disk-hog-backup /usr/local/bin/
 ```
 
-The Linux commands are statically linked (musl), so they don't depend on your distribution's libraries.
+The Linux build is statically linked (musl), so they don't depend on your distribution's libraries.
 
 The binaries aren't signed. On macOS, which blocks unsigned programs that were downloaded, clear the quarantine flag after unpacking: `xattr -d com.apple.quarantine disk-hog-backup*`. On Windows, SmartScreen may ask you to confirm the first time ("More info", then "Run anyway").
 
@@ -43,16 +43,7 @@ inputs.disk-hog-backup.url = "github:timabell/disk-hog-backup/nix";
 
 ### From source
 
-With a Rust toolchain installed: `cargo install --git https://github.com/timabell/disk-hog-backup disk-hog-backup disk-hog-backup-tui` (or just one of them). See the [developer docs](../dev/development.md).
-
-### Two commands
-
-There are two commands, which back up in exactly the same way and take the same options:
-
-- **`disk-hog-backup`** prints a plain log, a line per file, with a one-line progress display under it in a terminal. Use it from scripts, cron and timers, or if you prefer it.
-- **`disk-hog-backup-tui`** shows a [live dashboard](output.md#the-live-dashboard) of the run in the terminal, under the log. Without a terminal it prints the same plain log as `disk-hog-backup`.
-
-The release archive has both. The examples here use `disk-hog-backup`; use `disk-hog-backup-tui` for the dashboard.
+With a Rust toolchain installed: `cargo install --git https://github.com/timabell/disk-hog-backup disk-hog-backup`. See the [developer docs](../dev/development.md).
 
 ### Platforms
 
@@ -75,7 +66,7 @@ disk-hog-backup --source ~/Documents --destination /media/$USER/backup-disk/back
 
 The first backup copies everything, so it takes as long as copying the whole source. Later backups only read and write what changed, and are usually much faster.
 
-It never asks questions, so it can run unattended. To watch it with a live dashboard, run `disk-hog-backup-tui` with the same options instead. Ctrl-C stops it at once, leaving the unfinished set as a [`wip_` folder](how-it-works.md#interrupted-backups).
+In a terminal it shows a [live dashboard](output.md#the-live-dashboard) of the run; otherwise, for example from cron, it prints a [plain log](output.md#the-plain-log), a line per file. It never asks questions, so it can run unattended. Ctrl-C stops it at once, leaving the unfinished set as a [`wip_` folder](how-it-works.md#interrupted-backups).
 
 ## What's on the backup disk
 
@@ -142,4 +133,3 @@ Points to check for unattended backups:
 - **`--auto-delete`** stops a full disk from failing the backup, by deleting old backups to make room. Read [what it deletes](space-and-auto-delete.md) before turning it on.
 - **The disk isn't mounted.** The destination folder is created if it doesn't exist, so if the disk isn't mounted the backup goes into the empty mount point on your main disk instead, and may fill it. Check first, for example `mountpoint -q /media/me/backup-disk && disk-hog-backup …`.
 - **Exit status.** It exits with status 1 and prints `Backup failed: …` if the backup fails, so cron mail or a systemd `OnFailure=` can tell you.
-- **`--no-size-check`** saves adding up the source first, which only matters for the progress percentage and ETA.
