@@ -9,7 +9,7 @@ use bytesize::ByteSize;
 use disk_hog_backup_core::events::Event;
 use disk_hog_backup_core::frontend::Frontend;
 use disk_hog_backup_core::report::backup_stats::{BackupStats, format_duration};
-use disk_hog_backup_core::report::log::format_event;
+use disk_hog_backup_core::report::log::lines::format_event;
 
 pub struct PlainFrontend {
 	out: BufWriter<Stderr>,

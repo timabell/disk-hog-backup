@@ -22,7 +22,7 @@ use disk_hog_backup_core::events::{Event, FileRecord};
 use disk_hog_backup_core::frontend::Frontend;
 use disk_hog_backup_core::report::backup_stats::BackupStats;
 use disk_hog_backup_core::report::counters::Snapshot;
-use disk_hog_backup_core::report::log::format_event;
+use disk_hog_backup_core::report::log::lines::format_event;
 use render::{HEIGHT, RATE_OPS, RECENT_FILES, steady_rate};
 
 pub struct Dashboard<B: Backend> {

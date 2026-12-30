@@ -58,7 +58,8 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `backup_stats/` - `BackupStats`, shared by the copy and output threads, and sampled by frontends for progress; `summary.rs` formats the summary saved with each set
   - `counters.rs` - Time, calls and bytes per operation, and counts per file case
   - `design_report.rs` - Formats the design report and its verdict
-  - `log.rs` - Each event as lines of text, and the `<set>.log` file the run writes them to, ending with the summary or the error and the warnings
+  - `log/lines.rs` - Each event as lines of text, as the plain output prints them
+  - `log/file.rs` - The `<set>.log` file the run writes those lines to, ending with the summary or the error and the warnings
   - `environment.rs` - OS, CPU, memory and each disk's storage stack
 - `disk_space.rs` - Disk space queries using sysinfo crate
 

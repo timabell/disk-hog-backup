@@ -5,7 +5,7 @@ use disk_hog_backup_core::backup::backup;
 use disk_hog_backup_core::frontend::Frontend;
 
 use crate::args::BackupArgs;
-use disk_hog_backup_core::report::log::format_warnings;
+use disk_hog_backup_core::report::log::lines::format_warnings;
 
 /// Back up as `args` say, showing it with `frontend`, then show how it went:
 /// the summary or the error, with every warning repeated at the end, and
