@@ -223,13 +223,16 @@ mod tests {
 	fn directory_pattern_with_character_class() {
 		let dir = tempdir().unwrap();
 		let base = dir.path();
+		// In different folders, as Windows and macOS don't tell Build and
+		// build apart
 		fs::create_dir_all(base.join("a/Build")).unwrap();
-		fs::write(base.join("a/build"), "file not dir").unwrap();
+		fs::create_dir_all(base.join("b")).unwrap();
+		fs::write(base.join("b/build"), "file not dir").unwrap();
 
 		let pattern = IgnorePattern::new("[Bb]uild/", None);
 		assert!(pattern.matches(&base.join("a/Build"), base));
 		assert!(
-			!pattern.matches(&base.join("a/build"), base),
+			!pattern.matches(&base.join("b/build"), base),
 			"directory pattern must not match a file"
 		);
 	}

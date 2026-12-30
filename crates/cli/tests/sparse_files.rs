@@ -1,4 +1,6 @@
-//! Sparse files stay sparse (ADR-005)
+//! Sparse files stay sparse (ADR-005). Unix only: it counts the blocks a
+//! file takes up.
+#![cfg(unix)]
 
 mod common;
 
@@ -7,7 +9,6 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-#[cfg(unix)]
 #[test]
 fn test_sparse_file_preservation() -> io::Result<()> {
 	// Small files are written from memory; larger ones are streamed
@@ -112,7 +113,6 @@ fn check_sparse_file_preservation(memory_limit: &str) -> io::Result<()> {
 	Ok(())
 }
 
-#[cfg(unix)]
 #[test]
 fn test_sparse_file_trailing_zeros() -> io::Result<()> {
 	// Test that files with trailing zeros (hole at end) are handled correctly
@@ -178,7 +178,6 @@ fn test_sparse_file_trailing_zeros() -> io::Result<()> {
 	Ok(())
 }
 
-#[cfg(unix)]
 #[test]
 fn test_sparse_file_all_zeros() -> io::Result<()> {
 	// Test that a file entirely of zeros becomes sparse in backup
@@ -230,7 +229,6 @@ fn test_sparse_file_all_zeros() -> io::Result<()> {
 	Ok(())
 }
 
-#[cfg(unix)]
 #[test]
 fn test_non_sparse_file_unchanged() -> io::Result<()> {
 	// Test that files with no zeros are backed up normally (no regression)

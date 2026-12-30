@@ -264,7 +264,23 @@ fn copy_into_set(
 }
 
 /// Flush all buffered writes for the filesystem containing `path` to disk.
+#[cfg(target_os = "linux")]
 fn sync_filesystem(path: &Path) -> io::Result<()> {
 	rustix::fs::syncfs(fs::File::open(path)?)?;
+	Ok(())
+}
+
+/// Flush all buffered writes to disk: there's no syncfs, so every
+/// filesystem's
+#[cfg(all(unix, not(target_os = "linux")))]
+fn sync_filesystem(_path: &Path) -> io::Result<()> {
+	rustix::fs::sync();
+	Ok(())
+}
+
+/// Windows can only flush a whole volume as an administrator, so this
+/// leaves it to the system (eject the disk before unplugging it)
+#[cfg(windows)]
+fn sync_filesystem(_path: &Path) -> io::Result<()> {
 	Ok(())
 }

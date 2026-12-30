@@ -17,6 +17,8 @@ disk-hog-backup-core.workspace = true
 bytesize.workspace = true
 chrono.workspace = true
 clap.workspace = true
+
+[target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["termios"] }
 
 [dev-dependencies]
