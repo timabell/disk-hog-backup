@@ -62,7 +62,10 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `log/lines.rs` - Each event as lines of text, as the plain output prints them
   - `log/file.rs` - The `<set>.log` file the run writes those lines to, ending with the summary or the error and the warnings
   - `environment.rs` - OS, CPU, memory and each disk's storage stack
-- `disk_space.rs` - Disk space queries using sysinfo crate
+- `disk/` - The disks read from and written to
+  - `space.rs` - Size and free space
+  - `identity.rs` - Which physical disk a path is on (device, UUID, label)
+  - `mount.rs` - Finding the mounted disk a path is on
 
 In the TUI, `dashboard/` is the ratatui inline dashboard: `mod.rs` samples the counters into a `View`, `render.rs` draws it (a pure function, tested with made-up numbers); `meminfo.rs` is data not yet written to disk (Linux).
 

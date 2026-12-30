@@ -1,4 +1,5 @@
-use crate::disk_space::{DiskIdentity, DiskSpace};
+use crate::disk::identity::DiskIdentity;
+use crate::disk::space::DiskSpace;
 use crate::report::counters::Counters;
 use crate::report::design_report::{self, ReportContext};
 use crate::report::environment::Environment;
@@ -441,7 +442,7 @@ impl BackupStats {
 				available
 			}
 			_ => {
-				let available = crate::disk_space::get_disk_space(&self.inner.backup_root)
+				let available = crate::disk::space::get_disk_space(&self.inner.backup_root)
 					.ok()
 					.map(|space| space.available);
 				*cached = Some((Instant::now(), available));

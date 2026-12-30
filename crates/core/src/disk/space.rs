@@ -1,0 +1,128 @@
+//! How big a disk is and how much space is free on it
+
+use std::io;
+use std::path::Path;
+
+#[cfg(not(windows))]
+use super::mount::with_disk_for_path;
+
+/// Information about disk space
+#[derive(Debug, Clone, Copy)]
+pub struct DiskSpace {
+	/// Total space in bytes
+	pub total: u64,
+	/// Available space in bytes
+	pub available: u64,
+	/// Used space in bytes (total - available)
+	pub used: u64,
+}
+
+impl DiskSpace {
+	/// Create a new DiskSpace instance
+	pub fn new(total: u64, available: u64) -> Self {
+		DiskSpace {
+			total,
+			available,
+			used: total.saturating_sub(available),
+		}
+	}
+
+	/// Get the difference in used space compared to another DiskSpace
+	pub fn used_difference(&self, other: &DiskSpace) -> i64 {
+		self.used as i64 - other.used as i64
+	}
+}
+
+/// Get disk space information for a given path
+///
+/// On Unix this uses the sysinfo crate, finding the disk that contains the
+/// path by matching mount points, using the longest matching prefix to
+/// handle nested mounts correctly. On Windows it asks the system about the
+/// path itself, which also works for network shares, which aren't mounted
+/// volumes.
+///
+/// # Arguments
+/// * `path` - The path to query disk space for (a directory)
+///
+/// # Returns
+/// * `Ok(DiskSpace)` - Disk space information for the filesystem containing the path
+/// * `Err(io::Error)` - If the path doesn't exist or no matching disk is found
+///
+/// # Examples
+/// ```no_run
+/// use std::path::Path;
+/// use disk_hog_backup_core::disk::space::get_disk_space;
+///
+/// let space = get_disk_space(Path::new("/home/user/backups"))?;
+/// println!("Available: {} bytes", space.available);
+/// # Ok::<(), std::io::Error>(())
+/// ```
+#[cfg(not(windows))]
+pub fn get_disk_space(path: &Path) -> io::Result<DiskSpace> {
+	with_disk_for_path(path, |disk| {
+		DiskSpace::new(disk.total_space(), disk.available_space())
+	})
+}
+
+/// On Windows, by asking the system about the path itself, so network
+/// shares (which aren't in the list of disks) work too. Available is what
+/// this user may use, so quotas are allowed for.
+#[cfg(windows)]
+pub fn get_disk_space(path: &Path) -> io::Result<DiskSpace> {
+	let stats = fs4::statvfs(path)?;
+	Ok(DiskSpace::new(stats.total_space(), stats.available_space()))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::env;
+
+	#[test]
+	fn test_get_disk_space_current_dir() -> io::Result<()> {
+		let current_dir = env::current_dir()?;
+		let space = get_disk_space(&current_dir)?;
+
+		// Basic sanity checks
+		assert!(space.total > 0, "Total space should be greater than 0");
+		assert!(
+			space.available <= space.total,
+			"Available space should not exceed total space"
+		);
+		assert!(
+			space.used <= space.total,
+			"Used space should not exceed total space"
+		);
+		assert_eq!(
+			space.used,
+			space.total - space.available,
+			"Used space should equal total minus available"
+		);
+
+		Ok(())
+	}
+
+	#[test]
+	fn test_disk_space_difference() {
+		let before = DiskSpace::new(1000, 600); // 400 used
+		let after = DiskSpace::new(1000, 500); // 500 used
+
+		assert_eq!(after.used_difference(&before), 100);
+		assert_eq!(before.used_difference(&after), -100);
+	}
+
+	#[test]
+	fn test_disk_space_new() {
+		let space = DiskSpace::new(1000, 600);
+		assert_eq!(space.total, 1000);
+		assert_eq!(space.available, 600);
+		assert_eq!(space.used, 400);
+	}
+
+	#[test]
+	fn test_disk_space_saturating_sub() {
+		// Test edge case where available > total (shouldn't happen but let's be safe)
+		let space = DiskSpace::new(100, 200);
+		assert_eq!(space.used, 0); // Should saturate to 0, not overflow
+	}
+}

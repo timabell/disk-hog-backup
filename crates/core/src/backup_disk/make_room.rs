@@ -20,7 +20,7 @@ fn available_space(backup_root: &Path) -> io::Result<u64> {
 	{
 		return Ok(bytes);
 	}
-	Ok(crate::disk_space::get_disk_space(backup_root)?.available)
+	Ok(crate::disk::space::get_disk_space(backup_root)?.available)
 }
 
 /// Make room for `bytes` about to be written to the backup disk by deleting

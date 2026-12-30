@@ -7,7 +7,8 @@ use crate::backup_disk::sync::sync_filesystem;
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::set_name::{self, WIP_PREFIX};
 use crate::context::{BackupContext, CopyConfig};
-use crate::disk_space;
+use crate::disk::identity::get_disk_identity;
+use crate::disk::space::get_disk_space;
 use crate::error::{BackupError, about};
 use crate::events::Event;
 use crate::frontend::Frontend;
@@ -109,8 +110,7 @@ fn run(
 	let source_path = Path::new(source);
 	let backup_root = Path::new(dest);
 	fs::create_dir_all(backup_root).map_err(about(backup_root.display()))?;
-	let initial_disk_space =
-		disk_space::get_disk_space(backup_root).map_err(about(backup_root.display()))?;
+	let initial_disk_space = get_disk_space(backup_root).map_err(about(backup_root.display()))?;
 
 	// Load the MD5 lists of all existing backup sets to find files to hardlink to.
 	// Done before creating anything so a missing/broken MD5 list fails early.
@@ -128,7 +128,7 @@ fn run(
 		settings: options.settings(&frontend.describe()),
 		first_backup: existing_sets.is_empty(),
 	};
-	let disk_identity = disk_space::get_disk_identity(backup_root);
+	let disk_identity = get_disk_identity(backup_root);
 	let stats = BackupStats::new(&wip_set_path, &set_name, Some(initial_disk_space));
 	stats.set_report_inputs(report_inputs);
 	stats.set_existing_sets(
@@ -210,7 +210,7 @@ fn run(
 		.map_err(about(backup_root.display()))?;
 
 	// Stats last, so they include the final sync
-	if let Ok(final_disk_space) = disk_space::get_disk_space(backup_root) {
+	if let Ok(final_disk_space) = get_disk_space(backup_root) {
 		stats.set_final_disk_space(final_disk_space);
 	}
 	let stats_path = stats.save()?;

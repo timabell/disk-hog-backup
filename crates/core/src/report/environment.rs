@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::disk_space::get_disk_identity;
+use crate::disk::identity::get_disk_identity;
 
 #[derive(Debug, Clone, Default)]
 pub struct Environment {
