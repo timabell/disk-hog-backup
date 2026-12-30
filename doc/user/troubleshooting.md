@@ -62,7 +62,7 @@ Expected: hardlinked copies share their metadata. See [Metadata: the trade-off f
 ## Every backup copies everything again
 
 - Check you're using the same `--destination` each time: backups only link to sets in the same folder.
-- Check the backup disk's filesystem supports hardlinks (ext4, btrfs or XFS do; FAT and exFAT don't).
+- Check the backup disk's filesystem supports hardlinks (ext4, btrfs, XFS, NTFS and APFS do; FAT and exFAT don't).
 - If files show as `touched`, something is changing their modification times. They're still linked, not copied, but each is read in full.
 
 ## The backup is slow

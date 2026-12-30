@@ -60,27 +60,30 @@ jobs:
     - name: Check for unused dependencies
       run: cargo machete
 
+  # The two commands, disk-hog-backup and disk-hog-backup-tui, in one
+  # archive per platform (statically linked on Linux)
   build:
     needs: get-rust-version
     strategy:
+      fail-fast: false
       matrix:
         include:
         - os: ubuntu-latest
           target: x86_64-unknown-linux-musl
           artifact_name: disk-hog-backup-linux-x86_64
           binary_suffix: ""
-#        - os: windows-latest
-#          target: x86_64-pc-windows-msvc
-#          artifact_name: disk-hog-backup-windows-x86_64
-#          binary_suffix: .exe
-#        - os: macos-latest
-#          target: x86_64-apple-darwin
-#          artifact_name: disk-hog-backup-macos-x86_64
-#          binary_suffix: ""
-#        - os: macos-latest
-#          target: aarch64-apple-darwin
-#          artifact_name: disk-hog-backup-macos-aarch64
-#          binary_suffix: ""
+        - os: windows-latest
+          target: x86_64-pc-windows-msvc
+          artifact_name: disk-hog-backup-windows-x86_64
+          binary_suffix: .exe
+        - os: macos-latest
+          target: x86_64-apple-darwin
+          artifact_name: disk-hog-backup-macos-x86_64
+          binary_suffix: ""
+        - os: macos-latest
+          target: aarch64-apple-darwin
+          artifact_name: disk-hog-backup-macos-aarch64
+          binary_suffix: ""
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v7
@@ -96,40 +99,29 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y musl-tools
-    - name: Update Version (Linux/Windows)
-      if: inputs.release_tag != '' && matrix.os != 'macos-latest'
+    - name: Update Version
+      if: inputs.release_tag != ''
       shell: bash
       run: |
         VERSION="${{ inputs.release_tag }}"
         # Strip the 'v' prefix if present
         VERSION="${VERSION#v}"
-        # The workspace's version, and each of its crates in the lock file
-        sed -i "s/0\\.0\\.0-git/$VERSION/" Cargo.toml
-        sed -i "s/0\\.0\\.0-git/$VERSION/" Cargo.lock
-    - name: Update Version (macOS)
-      if: inputs.release_tag != '' && matrix.os == 'macos-latest'
-      shell: bash
-      run: |
-        VERSION="${{ inputs.release_tag }}"
-        # Strip the 'v' prefix if present
-        VERSION="${VERSION#v}"
-        # The workspace's version, and each of its crates in the lock file
-        sed -i '' "s/0\\.0\\.0-git/$VERSION/" Cargo.toml
-        sed -i '' "s/0\\.0\\.0-git/$VERSION/" Cargo.lock
-    - name: Set macOS deployment target
-      if: runner.os == 'macOS'
-      run: echo "MACOSX_DEPLOYMENT_TARGET=10.7" >> $GITHUB_ENV
+        # The workspace's version, and each of its crates in the lock file.
+        # -i.bak works with both GNU and BSD (macOS) sed
+        sed -i.bak "s/0\\.0\\.0-git/$VERSION/" Cargo.toml Cargo.lock
+        rm Cargo.toml.bak Cargo.lock.bak
     - name: Build
       run: cargo build --target ${{ matrix.target }} --release
+    # On the runner's own platform (so the x86_64 macOS build is tested as
+    # aarch64)
     - name: Test
       run: cargo test --verbose --release --no-fail-fast
     - name: Package Binaries
       shell: bash
       run: |
-        # The plain CLI and the TUI, in one archive
         BINARIES="disk-hog-backup${{ matrix.binary_suffix }} disk-hog-backup-tui${{ matrix.binary_suffix }}"
         cd "target/${{ matrix.target }}/release"
-        if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
+        if [[ "${{ runner.os }}" == "Windows" ]]; then
           7z a "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip" $BINARIES
         else
           tar -czvf "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.tar.gz" $BINARIES

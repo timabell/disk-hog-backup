@@ -29,7 +29,7 @@ It is recommended to follow at a minimum the [3-2-1 backup rule](https://en.wiki
 
 # Installation
 
-Download the Linux binaries from the [releases page](https://github.com/timabell/disk-hog-backup/releases), or use the Nix flake:
+Download the binaries for Linux, Windows or macOS from the [releases page](https://github.com/timabell/disk-hog-backup/releases), or use the Nix flake:
 
 ```sh
 nix run github:timabell/disk-hog-backup/nix -- --help
