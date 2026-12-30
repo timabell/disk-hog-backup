@@ -255,6 +255,10 @@ fn process_directory_recursive(
 				return Err(e);
 			}
 
+			// Test hook: slow the backup down, so it can be stopped part way
+			if let Some(delay) = test_file_delay() {
+				std::thread::sleep(delay);
+			}
 			// Check for test abort after each file (for testing interrupted backups).
 			// Set DHB_TEST_ABORT_AFTER_FILES=N to abort after processing N files.
 			if let Some(limit) = test_abort_after {
@@ -297,4 +301,15 @@ fn skip_inaccessible(context: &BackupContext, path: &Path, what: &str) {
 		what,
 		path.display()
 	));
+}
+
+/// DHB_TEST_FILE_DELAY_MS, read once
+fn test_file_delay() -> Option<std::time::Duration> {
+	static DELAY: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
+	*DELAY.get_or_init(|| {
+		std::env::var("DHB_TEST_FILE_DELAY_MS")
+			.ok()
+			.and_then(|ms| ms.parse().ok())
+			.map(std::time::Duration::from_millis)
+	})
 }

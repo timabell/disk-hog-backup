@@ -145,17 +145,19 @@ impl<B: Backend + Send> Frontend for Dashboard<B> {
 
 	fn redraw(&mut self, stats: &BackupStats) {
 		let view = self.view(stats);
-		let _ = self.terminal.draw(|frame| render(frame, &view));
+		let _ = self.terminal.draw(|frame| {
+			render(frame, &view);
+			// Keep the cursor showing, on the dashboard's last line, so
+			// Ctrl-C (which stops the program at once) doesn't leave it
+			// hidden
+			let area = frame.area();
+			frame.set_cursor_position((0, area.bottom().saturating_sub(1)));
+		});
 	}
 
 	fn finish(&mut self, stats: &BackupStats) {
-		self.redraw(stats);
 		// Leave the dashboard on screen and carry on below it
-		let area = self.terminal.get_frame().area();
-		let _ = self
-			.terminal
-			.set_cursor_position((0, area.bottom().saturating_sub(1)));
-		let _ = self.terminal.show_cursor();
+		self.redraw(stats);
 		let _ = self.terminal.backend_mut().flush();
 		eprintln!();
 	}
