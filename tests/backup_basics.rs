@@ -3,10 +3,9 @@
 mod common;
 
 use common::{
-	RestorePermissions, create_test_file, create_tmp_folder, disk_hog_backup_cmd, run_backup_at,
-	running_as_root,
+	RestorePermissions, create_test_file, create_tmp_folder, disk_hog_backup_cmd, get_backup_sets,
+	run_backup_at, running_as_root,
 };
-use disk_hog_backup::backup_sets::backup_set::backup_sets as get_backup_sets;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -678,6 +677,40 @@ fn test_interrupted_backup_leaves_wip_folder() -> io::Result<()> {
 		"Should not have any completed backup sets after interruption"
 	);
 
+	Ok(())
+}
+
+#[test]
+fn test_fails_early_when_a_set_folder_name_is_not_a_date() -> io::Result<()> {
+	// A set renamed by hand would otherwise be neither linked to nor
+	// auto-deleted, without a word
+	let source = create_tmp_folder("bad_set_name_source")?;
+	let backup_root = create_tmp_folder("bad_set_name_backups")?;
+	create_test_file(&source, "file.txt", "content")?;
+	run_backup_at(&source, &backup_root, "2026-01-01T10:00:00Z").success();
+	fs::rename(
+		Path::new(&backup_root).join("dhb-set-20260101-100000"),
+		Path::new(&backup_root).join("dhb-set-before-reinstall"),
+	)?;
+
+	let output = run_backup_at(&source, &backup_root, "2026-01-02T10:00:00Z")
+		.failure()
+		.get_output()
+		.clone();
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	assert!(
+		stderr.contains("'dhb-set-before-reinstall' is not a valid backup set name"),
+		"Error should name the folder, got:\n{stderr}"
+	);
+	let leftovers: Vec<_> = fs::read_dir(&backup_root)?
+		.filter_map(Result::ok)
+		.map(|e| e.file_name().to_string_lossy().to_string())
+		.filter(|n| n.contains("20260102"))
+		.collect();
+	assert!(
+		leftovers.is_empty(),
+		"Should fail before creating anything for the new set, found {leftovers:?}"
+	);
 	Ok(())
 }
 

@@ -61,7 +61,7 @@ pub fn ensure_space(
 			exclude.push(prev.as_path());
 		}
 		let to_delete = context.stats.counters().time(Op::AutoDelete, || {
-			let sets = set_manager::list_backup_sets(backup_root)?;
+			let sets = crate::backup_sets::backup_set::list_backup_sets(backup_root)?;
 			let mut rng = rand::rng();
 			set_manager::select_set_to_delete(&sets, &mut rng, 2.0, &exclude)
 		})?;

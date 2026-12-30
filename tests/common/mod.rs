@@ -3,7 +3,6 @@
 #![allow(dead_code)]
 
 use assert_cmd::Command;
-use disk_hog_backup::backup_sets::backup_set::backup_sets as get_backup_sets;
 use std::env;
 use std::fs;
 use std::io;
@@ -130,4 +129,15 @@ impl Drop for RestorePermissions {
 		use std::os::unix::fs::PermissionsExt;
 		let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(self.1));
 	}
+}
+
+/// The backup set folders in `backup_root` (dhb-set-…), in no particular order
+pub fn get_backup_sets(backup_root: &str) -> io::Result<Vec<fs::DirEntry>> {
+	Ok(fs::read_dir(backup_root)?
+		.filter_map(Result::ok)
+		.filter(|entry| {
+			entry.file_type().is_ok_and(|t| t.is_dir())
+				&& entry.file_name().to_string_lossy().starts_with("dhb-set-")
+		})
+		.collect())
 }

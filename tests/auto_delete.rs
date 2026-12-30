@@ -3,10 +3,9 @@
 mod common;
 
 use common::{
-	backup_set_names, create_test_file, create_tmp_folder, disk_hog_backup_cmd,
+	backup_set_names, create_test_file, create_tmp_folder, disk_hog_backup_cmd, get_backup_sets,
 	run_backup_with_space,
 };
-use disk_hog_backup::backup_sets::backup_set::backup_sets as get_backup_sets;
 use std::io;
 use std::path::Path;
 
