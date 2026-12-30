@@ -1,18 +1,19 @@
 [licenses]
-# Only allow licenses compatible with AGPL
+# Only allow licenses compatible with AGPL, as listed by the FSF:
+# https://www.gnu.org/licenses/license-list.html#GPLCompatibleLicenses
 clarify = []
 allow = [
-    "AGPL-3.0",
-    "AGPL-3.0-only",
-    "GPL-3.0-only",
-    "LGPL-3.0-only",
-    "MIT",          # MIT is compatible with AGPL
-    "Apache-2.0",   # Apache 2.0 is compatible with AGPL
-    "BSD-3-Clause", # BSD-3-Clause is compatible with AGPL
-    "ISC",         # ISC is compatible with AGPL
-    "CC0-1.0",     # CC0 is compatible with AGPL
-    "Unicode-3.0", # Used by unicode-ident crate
-    "Zlib",        # Permissive and GPL-compatible per the FSF; used by foldhash, which ratatui's layout solver needs
+    "AGPL-3.0",      # https://www.gnu.org/licenses/license-list.html#AGPLv3.0
+    "AGPL-3.0-only", # https://www.gnu.org/licenses/license-list.html#AGPLv3.0
+    "GPL-3.0-only",  # https://www.gnu.org/licenses/license-list.html#GNUGPLv3
+    "LGPL-3.0-only", # https://www.gnu.org/licenses/license-list.html#LGPLv3
+    "MIT",           # The FSF's Expat licence: https://www.gnu.org/licenses/license-list.html#Expat
+    "Apache-2.0",    # Compatible with GPLv3: https://www.gnu.org/licenses/license-list.html#apache2
+    "BSD-3-Clause",  # https://www.gnu.org/licenses/license-list.html#ModifiedBSD
+    "ISC",           # https://www.gnu.org/licenses/license-list.html#ISC
+    "CC0-1.0",       # https://www.gnu.org/licenses/license-list.html#CC0
+    "Unicode-3.0",   # unicode-ident: https://www.gnu.org/licenses/license-list.html#Unicodev3
+    "Zlib",          # foldhash, for ratatui: https://www.gnu.org/licenses/license-list.html#ZLib
 ]
 
 # Ensure every crate has a valid license file
