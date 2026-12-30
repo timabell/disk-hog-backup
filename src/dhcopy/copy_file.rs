@@ -258,7 +258,8 @@ pub fn copy_file(
 		);
 	}
 
-	// Unchanged: link without reading. See
+	// Unchanged: link without reading. Why trusting size and mtime is safe
+	// enough: doc/adr/0008-trust-size-and-mtime.md, from
 	// https://github.com/timabell/disk-hog-backup/issues/58
 	if unchanged
 		&& !config.options.full_hash
