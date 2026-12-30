@@ -12,6 +12,7 @@ allow = [
     "ISC",         # ISC is compatible with AGPL
     "CC0-1.0",     # CC0 is compatible with AGPL
     "Unicode-3.0", # Used by unicode-ident crate
+    "Zlib",        # Permissive and GPL-compatible per the FSF; used by foldhash, which ratatui's layout solver needs
 ]
 
 # Ensure every crate has a valid license file
