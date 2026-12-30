@@ -20,6 +20,7 @@ rustix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 same-file = "1.0.6"
+fs4 = "1.1.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
