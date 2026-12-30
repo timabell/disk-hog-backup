@@ -4,7 +4,7 @@
 
 ## Status
 
-Proposed. Depends on [ADR-006](0006-copy-pipeline-design.md), whose design report records the numbers this dashboard shows. For [#82](https://github.com/timabell/disk-hog-backup/issues/82), with [#70](https://github.com/timabell/disk-hog-backup/issues/70) and [#71](https://github.com/timabell/disk-hog-backup/issues/71).
+Accepted. Depends on [ADR-006](0006-copy-pipeline-design.md), whose design report records the numbers this dashboard shows. For [#82](https://github.com/timabell/disk-hog-backup/issues/82), with [#70](https://github.com/timabell/disk-hog-backup/issues/70) and [#71](https://github.com/timabell/disk-hog-backup/issues/71).
 
 ## Context
 

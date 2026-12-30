@@ -7,6 +7,7 @@
 //! rather than dropping lines.
 
 pub mod dashboard;
+pub mod meminfo;
 pub mod plain;
 
 use std::path::PathBuf;
