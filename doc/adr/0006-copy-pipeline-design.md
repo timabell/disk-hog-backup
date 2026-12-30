@@ -4,7 +4,7 @@
 
 ## Status
 
-Proposed. Would supersede [ADR-001](0001-streaming-copy-and-md5.md), and extend the telemetry in [ADR-0002](0002-performance-benchmarking-strategy.md) to cover the whole run.
+Accepted. Supersedes [ADR-001](0001-streaming-copy-and-md5.md), and [ADR-002](0002-performance-benchmarking-strategy.md)'s pipeline telemetry, with counters that cover the whole run.
 
 ## Context
 

@@ -1,3 +1,4 @@
+use bytesize::ByteSize;
 use clap::Parser;
 use disk_hog_backup::backup::{BackupOptions, backup};
 use std::process;
@@ -26,6 +27,17 @@ struct Args {
 	/// trusting a matching size and modification time
 	#[arg(long)]
 	full_hash: bool,
+
+	/// Files up to this size are read into memory and hashed before being
+	/// written, so a file whose content is already backed up is never
+	/// written. Larger files are written while being hashed, and replaced by
+	/// a link afterwards if the content was already backed up
+	#[arg(long, default_value = "64MiB", value_parser = parse_size)]
+	memory_limit: u64,
+}
+
+fn parse_size(value: &str) -> Result<u64, String> {
+	value.parse::<ByteSize>().map(|size| size.as_u64())
 }
 
 fn main() {
@@ -40,6 +52,7 @@ fn main() {
 		auto_delete: args.auto_delete,
 		skip_size_check: args.no_size_check,
 		full_hash: args.full_hash,
+		memory_limit: args.memory_limit,
 	};
 
 	match backup(&args.source, &args.destination, &options) {

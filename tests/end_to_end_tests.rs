@@ -1474,6 +1474,14 @@ fn test_auto_delete_keeps_sets_when_only_unchanged_files_need_space() -> io::Res
 #[cfg(unix)]
 #[test]
 fn test_sparse_file_preservation() -> io::Result<()> {
+	// Small files are written from memory; larger ones are streamed
+	for memory_limit in ["64MiB", "64KiB"] {
+		check_sparse_file_preservation(memory_limit)?;
+	}
+	Ok(())
+}
+
+fn check_sparse_file_preservation(memory_limit: &str) -> io::Result<()> {
 	use std::io::{Seek, SeekFrom, Write};
 	use std::os::unix::fs::MetadataExt;
 
@@ -1519,6 +1527,8 @@ fn test_sparse_file_preservation() -> io::Result<()> {
 		.arg(&source)
 		.arg("--destination")
 		.arg(&backup_root)
+		.arg("--memory-limit")
+		.arg(memory_limit)
 		.assert()
 		.success();
 
@@ -1782,6 +1792,99 @@ fn run_backup_at(source: &str, backup_root: &str, timestamp: &str) -> assert_cmd
 		.arg("--destination")
 		.arg(backup_root)
 		.assert()
+}
+
+#[test]
+fn test_duplicates_within_one_backup_are_linked() -> io::Result<()> {
+	let source = create_tmp_folder("dup_source")?;
+	let backup_root = create_tmp_folder("dup_backups")?;
+	create_test_file(&source, "a/photo.jpg", "same picture")?;
+	create_test_file(&source, "b/copy of photo.jpg", "same picture")?;
+	create_test_file(&source, "other.txt", "different")?;
+
+	run_backup_at(&source, &backup_root, "2026-02-01T10:00:00Z").success();
+
+	let set = Path::new(&backup_root).join("dhb-set-20260201-100000");
+	assert_eq!(
+		get_inode(&set.join("a/photo.jpg"))?,
+		get_inode(&set.join("b/copy of photo.jpg"))?,
+		"Identical files in one backup should share a copy"
+	);
+	assert_eq!(
+		fs::read_to_string(set.join("b/copy of photo.jpg"))?,
+		"same picture"
+	);
+	let stats =
+		fs::read_to_string(Path::new(&backup_root).join("dhb-set-20260201-100000-stats.txt"))?;
+	assert_eq!(workload_count(&stats, "duplicate"), 1);
+	assert_eq!(workload_count(&stats, "new"), 2);
+	Ok(())
+}
+
+#[test]
+fn test_large_files_whose_content_exists_are_linked() -> io::Result<()> {
+	// Over the memory limit a file is written while it's hashed, then
+	// replaced by a link if its content turns out to be backed up already
+	let source = create_tmp_folder("large_source")?;
+	let backup_root = create_tmp_folder("large_backups")?;
+	let content = "large file content ".repeat(1000);
+	create_test_file(&source, "videos/clip.mp4", &content)?;
+	create_test_file(&source, "videos/clip copy.mp4", &content)?;
+
+	let backup = |timestamp: &str| {
+		disk_hog_backup_cmd()
+			.env("DHB_TEST_TIMESTAMP", timestamp)
+			.arg("--source")
+			.arg(&source)
+			.arg("--destination")
+			.arg(&backup_root)
+			.arg("--memory-limit")
+			.arg("1KiB")
+			.assert()
+			.success()
+	};
+	backup("2026-03-01T10:00:00Z");
+
+	// Rename the folder, so the files can only be found by content
+	fs::rename(
+		Path::new(&source).join("videos"),
+		Path::new(&source).join("films"),
+	)?;
+	backup("2026-03-02T10:00:00Z");
+
+	let first = Path::new(&backup_root).join("dhb-set-20260301-100000");
+	let second = Path::new(&backup_root).join("dhb-set-20260302-100000");
+	let original = get_inode(&first.join("videos/clip.mp4"))?;
+	assert_eq!(
+		get_inode(&first.join("videos/clip copy.mp4"))?,
+		original,
+		"Large duplicate within one backup should be linked"
+	);
+	for name in ["films/clip.mp4", "films/clip copy.mp4"] {
+		assert_eq!(
+			get_inode(&second.join(name))?,
+			original,
+			"Moved large file {name} should be linked"
+		);
+		assert_eq!(fs::read_to_string(second.join(name))?, content);
+	}
+	let leftovers: Vec<_> = fs::read_dir(second.join("films"))?
+		.map(|e| e.unwrap().file_name())
+		.filter(|n| !n.to_string_lossy().ends_with(".mp4"))
+		.collect();
+	assert!(
+		leftovers.is_empty(),
+		"No temporary files left: {leftovers:?}"
+	);
+
+	let stats =
+		fs::read_to_string(Path::new(&backup_root).join("dhb-set-20260302-100000-stats.txt"))?;
+	assert_eq!(workload_count(&stats, "moved"), 2);
+	assert!(
+		stats.contains(&format!("\n  {} bytes", content.len() * 2)),
+		"Both copies should be counted as wasted writes:\n{stats}"
+	);
+	Ok(())
 }
 
 #[test]

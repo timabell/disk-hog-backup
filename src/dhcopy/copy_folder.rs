@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::backup::BackupOptions;
 use crate::backup_sets::backup_stats::{BackupStats, ReportInputs};
 use crate::backup_sets::existing_sets::ExistingSets;
-use crate::dhcopy::streaming_copy::{BackupContext, copy_file_with_streaming, ensure_space};
+use crate::dhcopy::copy_file::{BackupContext, copy_file, ensure_space};
 use crate::report::counters::{Counters, Op};
 use crate::report::environment::Environment;
 
@@ -477,7 +477,7 @@ fn process_directory_recursive(
 			context.stats.update_progress_display();
 
 			// Copy the file with streaming
-			if let Err(e) = copy_file_with_streaming(
+			if let Err(e) = copy_file(
 				&entry_path,
 				&metadata,
 				&entry_dest_path,

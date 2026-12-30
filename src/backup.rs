@@ -10,8 +10,11 @@ use crate::disk_space;
 use crate::report::counters::Op;
 use bytesize::ByteSize;
 
+/// Default for [`BackupOptions::memory_limit`]
+pub const DEFAULT_MEMORY_LIMIT: u64 = 64 * 1024 * 1024;
+
 /// Options controlling how a backup is made
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct BackupOptions {
 	/// Automatically delete old backup sets if space runs low
 	pub auto_delete: bool,
@@ -21,6 +24,21 @@ pub struct BackupOptions {
 	/// Always hash source files instead of trusting a matching size and
 	/// mtime to mean a file is unchanged
 	pub full_hash: bool,
+	/// Files up to this size are read into memory and hashed before
+	/// anything is written, so they're never written for nothing. Larger
+	/// files are written while they're hashed (ADR-006, Memory + stream).
+	pub memory_limit: u64,
+}
+
+impl Default for BackupOptions {
+	fn default() -> Self {
+		BackupOptions {
+			auto_delete: false,
+			skip_size_check: false,
+			full_hash: false,
+			memory_limit: DEFAULT_MEMORY_LIMIT,
+		}
+	}
 }
 
 impl BackupOptions {
@@ -31,6 +49,7 @@ impl BackupOptions {
 			("full hash", on_off(self.full_hash)),
 			("auto-delete", on_off(self.auto_delete)),
 			("size check", on_off(!self.skip_size_check)),
+			("memory limit", ByteSize(self.memory_limit).to_string()),
 		]
 	}
 }
