@@ -171,8 +171,8 @@
 			"description": "Linking, carefully:\n\n- When a streamed copy is being *replaced* by a link, the link is made beside it and renamed over it, so there's never a moment with neither.\n- Filesystems cap the number of names one file can have (65,000 on ext4; it's easily reached by thousands of identical small files, such as empty ones). At the cap, the file is copied instead.\n- On Windows the same code makes NTFS hardlinks. FAT and exFAT have no hardlinks, which is why the guide says not to use them for a backup disk."
 		},
 		{
-			"file": "crates/core/src/file/data.rs",
-			"line": 125,
+			"file": "crates/core/src/file/write.rs",
+			"line": 18,
 			"title": "Sparse files stay sparse",
 			"description": "Some files (virtual machine disks, databases) are mostly zeros that the filesystem doesn't actually store: they're \"sparse\".\n\nA naive copy would write every zero out and fill the backup disk. Here, runs of all-zero blocks are skipped with a seek, leaving holes, so the copy is as sparse as the original. See [ADR-005](doc/adr/0005-sparse-file-preservation.md)."
 		},
