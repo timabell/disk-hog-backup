@@ -1,0 +1,23 @@
+[package]
+name = "disk-hog-backup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A tool for backing up to external disk, making best use of the available space"
+publish = false
+
+[dependencies]
+disk-hog-backup-core.workspace = true
+bytesize.workspace = true
+chrono.workspace = true
+clap.workspace = true
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
+
+[dev-dependencies]
+assert_cmd.workspace = true
+libc.workspace = true
+rand.workspace = true
+regex = "1"
+same-file = "1.0.6"
+sysinfo.workspace = true

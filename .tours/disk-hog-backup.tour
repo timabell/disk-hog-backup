@@ -1,0 +1,268 @@
+{
+	"$schema": "https://aka.ms/codetour-schema",
+	"title": "A tour of disk-hog-backup",
+	"description": "How it backs a folder up as plain, hardlinked folders: the engine, the sets on disk, copying each file, measuring the run, the two frontends, and building on every platform.",
+	"isPrimary": true,
+	"steps": [
+		{
+			"title": "Welcome",
+			"description": "# A tour of disk-hog-backup\n\ndisk-hog-backup backs a folder up to an external disk, and keeps as many past backups on it as will fit.\n\nWhat makes it different is what it **doesn't** do:\n\n- **No special format.** Every backup is a plain folder of plain files. You can browse it, search it and copy things back with any file manager, on any computer, with or without this program.\n- **No full vs. incremental.** Every backup (\"set\") is complete. Files that haven't changed are *hardlinks* to the copy in an earlier set, so an unchanged file takes no extra space, however many sets have it.\n- **No guessing about integrity.** Every set has an MD5 list beside it, in the format the standard `md5sum` tool reads, so you can check a backup without this program.\n\nThis tour follows the code from the moment you run it to the finished set, then looks at how a run is measured, how it's shown (two different frontends share one engine), and how it's built and tested on Linux, Windows and macOS.\n\nIt's for anyone curious: you don't need to know Rust to follow the explanations, though the code is there if you do. The user guide, [doc/user/](doc/user/README.md), explains the behaviour without the code."
+		},
+		{
+			"file": "README.md",
+			"line": 7,
+			"title": "What it promises",
+			"description": "The README's list of features is the contract the code below keeps. The key ideas:\n\n- backups are normal folders;\n- unchanged and duplicate files are hardlinked, so space is only used for what changed;\n- checksums are saved, for checking against bit-rot;\n- `--auto-delete` thins out old sets when the disk fills up.\n\n[How it works](doc/user/how-it-works.md) in the user guide is the plain-language version of this tour."
+		},
+		{
+			"file": "Cargo.toml",
+			"line": 1,
+			"title": "Two crates",
+			"description": "The project is a Cargo workspace of two crates:\n\n| Crate | What it is |\n|---|---|\n| `crates/core` (`disk-hog-backup-core`) | The **engine**. It never prints, reads input or knows about terminals or windows. |\n| `crates/cli` (`disk-hog-backup`) | The **command**: a live dashboard drawn with ratatui in a terminal, or else just the log, a line per file. |\n\nThe split exists so that the engine can be driven by any user interface: a graphical app would be just another frontend.\n\nOnly dependencies used by more than one crate are listed in the workspace; each crate's own are in its manifest."
+		},
+		{
+			"file": "crates/cli/src/main.rs",
+			"line": 53,
+			"title": "Where a run starts",
+			"description": "`main` picks how to show the run, then runs it:\n\n1. parse the options;\n2. show the dashboard if stdout and stderr are both terminals, so it never ends up in a log file, unless `--tui` or `--no-tui` says otherwise;\n3. run the backup, adding up the source first for the dashboard, which is the only one to show a percentage and ETA (`--size-check` and `--no-size-check` override that), and exit with the status `run` returns.\n\nIf the dashboard can't start, it falls back to the plain log. Even the program's name and version are printed by the engine, as the first event, so they start the log file too."
+		},
+		{
+			"file": "crates/cli/src/args.rs",
+			"line": 8,
+			"title": "The options",
+			"description": "The command-line options, for the backup itself, declared with clap. How it's shown (`--tui`, `--no-tui`, `--no-size-check` and `--dashboard-window`) is in `main`. Each has its help text right here, and [options.md](doc/user/options.md) in the user guide explains them at length.\n\n`options()` turns them into the engine's `BackupOptions`. The engine never sees the command line, so a graphical app could fill the same struct from tick boxes instead."
+		},
+		{
+			"file": "crates/cli/src/run.rs",
+			"line": 15,
+			"title": "Running a backup, from the command line",
+			"description": "This is the whole contract between a frontend and the engine:\n\n```rust\nbackup(source, destination, &options, frontend)\n    -> Result<BackupResult, BackupError>\n```\n\nThen it prints the summary or the error, every warning from the run again so none are lost in the scrollback, and where the log is. It turns the outcome into an exit status: **0** for done, **1** for failed."
+		},
+		{
+			"file": "crates/cli/src/dashboard/mod.rs",
+			"line": 146,
+			"title": "Ctrl-C",
+			"description": "There's no Ctrl-C handler. Ctrl-C stops the program at once, as it would any other, leaving the unfinished set as a `wip_` folder that later backups ignore.\n\nThe one thing that needed care is the cursor: ratatui hides it on every redraw unless it's given a position, so stopping part way would leave the terminal without one. The dashboard puts it on its own last line each time instead."
+		},
+		{
+			"file": "crates/core/src/lib.rs",
+			"line": 1,
+			"title": "The engine",
+			"description": "The core crate's modules, in the order the tour visits them:\n\n- `backup`: one backup run, start to finish;\n- `events`, `frontend`, `output`, `error`: how the engine talks to a frontend;\n- `backup_sets`: the sets already on the backup disk;\n- `source`: walking the source;\n- `file`: backing up one file;\n- `backup_disk`: making room, and flushing writes;\n- `report`: measuring the run;\n- `disk`: free space, and which disk a path is on."
+		},
+		{
+			"file": "crates/core/src/backup.rs",
+			"line": 65,
+			"title": "One backup run",
+			"description": "`backup` is the engine's front door.\n\nThe most important rule is in its doc comment. A new set is made under a `wip_` name and only renamed to `dhb-set-…` once it's complete. Everything else (hardlinking, auto-delete, the user) only trusts `dhb-set-` folders, so a backup that's killed, runs out of space or has its disk unplugged can never be mistaken for a good one."
+		},
+		{
+			"file": "crates/core/src/backup.rs",
+			"line": 103,
+			"title": "The steps of a run",
+			"description": "In order:\n\n1. Create the destination and check its free space.\n2. **Load every existing set's MD5 list.** This index is how files are found to link to.\n3. Name the new set from the current time (UTC).\n4. Detect the environment (OS, CPU, the disks' storage stack) for the design report.\n5. Start the output thread, which hands events to the frontend.\n6. Create the `wip_` folder and copy the source into it.\n7. Save the MD5 list, flush everything to disk, rename `wip_dhb-set-…` to `dhb-set-…`, flush again.\n8. Save the stats file beside the set.\n9. Finish the log with the summary and the warnings, and give it the set's name too.\n\nThe log is created before the output thread starts as `wip_dhb-set-….log`, and every event goes to it as well as to the frontend."
+		},
+		{
+			"file": "crates/core/src/backup.rs",
+			"line": 198,
+			"title": "Finishing a set safely",
+			"description": "The order here matters.\n\nEverything is flushed to the disk *before* the rename, so a set that has its final name is known to be on the disk in full. Then the rename is flushed too.\n\nOn Linux the flush is `syncfs`, for just the backup disk. macOS has no `syncfs`, so it uses `sync`. Windows only lets an administrator flush a whole volume, so it's left to the system there, and the guide tells Windows users to eject the disk before unplugging it."
+		},
+		{
+			"file": "crates/core/src/events.rs",
+			"line": 43,
+			"title": "What the engine reports",
+			"description": "The engine never prints. Instead it reports what happens as `Event`s: the program's version, the disk's space, the sets found, each file backed up, warnings, and each step of finishing the set.\n\nEach frontend decides how to show them. The plain command prints a line per event, and the dashboard scrolls them above its panels."
+		},
+		{
+			"file": "crates/core/src/frontend.rs",
+			"line": 8,
+			"title": "A frontend",
+			"description": "Anything that implements these four methods can show a backup:\n\n- `events`: here's what happened, in order;\n- `redraw`: time to update the progress (every 200 ms);\n- `finish`: the run is over; leave the screen tidy;\n- `describe`: how you show the run, recorded in the design report's settings.\n\nProgress isn't sent as events. Frontends read it from the shared `BackupStats` whenever they redraw, so a slow frontend never has to catch up on stale progress."
+		},
+		{
+			"file": "crates/core/src/output.rs",
+			"line": 107,
+			"title": "The output thread",
+			"description": "Showing the run happens on a thread of its own, so a slow terminal doesn't slow the copy.\n\nEvents go through a **bounded** channel. If the frontend falls 4096 events behind, the copy waits rather than dropping any, so the log is always complete.\n\nThe loop waits for events until the next redraw is due, hands over whatever arrived as one batch, and redraws on time either way.\n\nIt also keeps every `Warning` in the stats, so the run can repeat them all at the end."
+		},
+		{
+			"file": "crates/core/src/error.rs",
+			"line": 13,
+			"title": "What can go wrong",
+			"description": "The failures a frontend might want to treat differently each get their own variant:\n\n- **SetNameNotADate**: a `dhb-set-` folder whose name isn't a date;\n- **NoMd5List**: a set without the MD5 list its files are found through;\n- **NothingLeftToDelete**: auto-delete has nothing left to delete and the disk is still full;\n- **Io**: any other I/O error.\n\nInside the engine, these travel as an `io::Error`'s payload, so `?` works everywhere. `backup()` unwraps them again at the door."
+		},
+		{
+			"file": "crates/core/src/backup_sets/set_name.rs",
+			"line": 20,
+			"title": "Naming a set",
+			"description": "A set is named after the time it started, in UTC: `dhb-set-20261229-101500`.\n\nThe name is the **only** date the program trusts. Folder timestamps change when a disk is copied or restored, and some filesystems don't keep them reliably; a name doesn't change."
+		},
+		{
+			"file": "crates/core/src/backup_sets/backup_set.rs",
+			"line": 24,
+			"title": "Finding the existing sets",
+			"description": "This is the list of complete sets: only folders named `dhb-set-YYYYMMDD-HHMMSS`, oldest first. `wip_` folders and anything else are ignored.\n\nA `dhb-set-` folder whose name *isn't* a valid date stops the backup with an error rather than being skipped. It's probably a set renamed by hand, and skipping it would mean it was silently never linked to nor auto-deleted."
+		},
+		{
+			"file": "crates/core/src/backup_sets/md5_store.rs",
+			"line": 100,
+			"title": "Each set's MD5 list",
+			"description": "Every set gets a `dhb-set-….md5` file beside it, plus a `.md5.md5` holding the checksum of the list itself.\n\nThe format is GNU `md5sum`'s, including its escaping of awkward filenames, so anyone can check a set with standard tools and no copy of this program. [Verifying and restoring](doc/user/verifying-and-restoring.md) shows how.\n\nThe same lists are what the next backup reads to find content it can link to, without reading any old file again."
+		},
+		{
+			"file": "crates/core/src/backup_sets/existing_sets.rs",
+			"line": 43,
+			"title": "The index of everything already backed up",
+			"description": "All the sets' MD5 lists, loaded at the start into two maps:\n\n- **by path**: every version of each path, and which sets hold it. This answers \"was this file here last time, and is it unchanged?\"\n- **by hash**: every path that has ever had this content. This answers \"does this content already exist anywhere?\", which finds files that were moved, renamed, reverted or duplicated.\n\nAny set can supply a link, not just the newest. Backup disks get rotated, and a set may be partial or of a different source; matching MD5 means identical content, whichever set it's in."
+		},
+		{
+			"file": "crates/core/src/source/walk.rs",
+			"line": 24,
+			"title": "Walking the source",
+			"description": "`backup_folder` walks the source, depth first:\n\n- folders are recreated;\n- symlinks are copied as symlinks, never followed, so a link loop can't trap it;\n- pipes, sockets and devices are skipped;\n- paths it can't read are listed at the end rather than stopping the backup;\n- each regular file goes to `backup_file`.\n\nEverything happens on **one thread**. [ADR-006](doc/adr/0006-copy-pipeline-design.md) explains why: it measured the run first rather than guessing that more threads would help."
+		},
+		{
+			"file": "crates/core/src/source/walk.rs",
+			"line": 178,
+			"title": "Symlinks, and Windows",
+			"description": "A symlink is recreated as a symlink to the same target.\n\nWindows only lets administrators, or anyone in Developer Mode, make symlinks. A Windows user profile is full of junctions (such as `Application Data`), which count as symlinks too. Rather than failing the whole backup, each link Windows refuses is skipped with a warning."
+		},
+		{
+			"file": "crates/core/src/source/ignore_patterns.rs",
+			"line": 12,
+			"title": "Ignoring files",
+			"description": "A `.dhbignore` file in any folder works like a `.gitignore`: globs, `!` to un-ignore, a trailing `/` for folders only, and a leading `/` to anchor a pattern to the file's own folder. Nothing is ignored unless a `.dhbignore` says so.\n\nThe rules are in [Ignoring files](doc/user/ignoring-files.md)."
+		},
+		{
+			"file": "crates/core/src/file/backup_file.rs",
+			"line": 46,
+			"title": "Backing up one file",
+			"description": "The heart of the program: what to do with one file.\n\nThe source's metadata was already looked up during the walk and is passed in, so it's never looked up twice (\"stat once\" in ADR-006). The aim throughout is to **read each source file at most once and write nothing that isn't needed.**"
+		},
+		{
+			"file": "crates/core/src/file/backup_file.rs",
+			"line": 88,
+			"title": "The fast path: unchanged files",
+			"description": "If a file has the same size and modification time as the newest copy at the same path, it's linked to that copy **without being read at all**.\n\nThis is what makes a second backup of a big folder take seconds rather than hours. It trusts the modification time, as rsync and make do. [ADR-008](doc/adr/0008-trust-size-and-mtime.md) records why that's safe enough, and `--full-hash` turns it off."
+		},
+		{
+			"file": "crates/core/src/file/backup_file.rs",
+			"line": 135,
+			"title": "Hash first, or write as you go",
+			"description": "Anything else has to be read and hashed to find out whether its content already exists somewhere. There are two strategies:\n\n- **Small files** (up to `--memory-limit`, 64 MiB) are read into memory and hashed *before* anything is written, so a file whose content exists is never written at all.\n- **Large files** are read, hashed and written in a single pass, as holding them in memory would be too costly. If the content turns out to exist, the copy is replaced by a link. That write was wasted, and the design report counts it, so the limit can be tuned with real numbers."
+		},
+		{
+			"file": "crates/core/src/file/find_copies.rs",
+			"line": 31,
+			"title": "A subtle one: shared metadata",
+			"description": "A hardlink isn't a copy: every name for it shares **one** set of metadata (modification time, permissions).\n\nSo if this file is linked to a copy that also belongs to a *different* source file, giving it this file's mtime would change that other file's copy too. The next backup would then see the other file as changed, re-link it, change this one, and so on forever.\n\nThese rules say when a copy may only be linked to if its metadata already matches. The trade-off this forces, preferring space and content over metadata, is explained for users in [the metadata trade-off](doc/user/metadata-trade-off.md)."
+		},
+		{
+			"file": "crates/core/src/file/backup_file.rs",
+			"line": 189,
+			"title": "Trying each copy in turn",
+			"description": "`link_targets` lists the existing copies with this content, best first: the same path in an earlier set (newest first), then the same content at another path, then files already backed up in this run.\n\nEach is tried in turn. A copy might have been deleted by auto-delete a moment ago, its metadata might rule it out, or it might have reached the filesystem's link limit. If none can be used, the file is written: from memory if it was small, or kept as already streamed if it was large."
+		},
+		{
+			"file": "crates/core/src/file/link.rs",
+			"line": 49,
+			"title": "Making a link",
+			"description": "Linking, carefully:\n\n- When a streamed copy is being *replaced* by a link, the link is made beside it and renamed over it, so there's never a moment with neither.\n- Filesystems cap the number of names one file can have (65,000 on ext4; it's easily reached by thousands of identical small files, such as empty ones). At the cap, the file is copied instead.\n- On Windows the same code makes NTFS hardlinks. FAT and exFAT have no hardlinks, which is why the guide says not to use them for a backup disk."
+		},
+		{
+			"file": "crates/core/src/file/write.rs",
+			"line": 19,
+			"title": "Sparse files stay sparse",
+			"description": "Some files (virtual machine disks, databases) are mostly zeros that the filesystem doesn't actually store: they're \"sparse\".\n\nA naive copy would write every zero out and fill the backup disk. Here, runs of all-zero blocks are skipped with a seek, leaving holes, so the copy is as sparse as the original. See [ADR-005](doc/adr/0005-sparse-file-preservation.md)."
+		},
+		{
+			"file": "crates/core/src/backup_disk/make_room.rs",
+			"line": 34,
+			"title": "Making room: auto-delete",
+			"description": "With `--auto-delete`, space is checked **just before each file is written**, not once at the start. Deleting is put off until it's really needed, so the most old sets survive.\n\nIt never deletes the set being made, nor the newest complete one."
+		},
+		{
+			"file": "crates/core/src/backup_sets/choose_set_to_delete.rs",
+			"line": 36,
+			"title": "Which old set to delete",
+			"description": "Which set to delete is chosen at random, weighted by how close each set is to the one before it: weight = (1 / days since the previous set)^exponent.\n\nSets taken close together are the likeliest to go, so over time the survivors spread out: many recent sets, fewer older ones, like a hand-made rotation scheme, but with no schedule to configure. See [ADR-004](doc/adr/0004-automatic-space-management-and-testing-strategy.md) and [Space and auto-delete](doc/user/space-and-auto-delete.md)."
+		},
+		{
+			"file": "crates/core/src/source/size_check.rs",
+			"line": 16,
+			"title": "Adding up the source first",
+			"description": "Before copying, the source is walked once just to add up its size, so progress can show a percentage and an estimated finish time.\n\nOn a large source this walk costs time of its own, so `--no-size-check` skips it, and progress then shows only what's been done."
+		},
+		{
+			"file": "crates/core/src/backup_disk/flush.rs",
+			"line": 49,
+			"title": "Honest progress on Linux",
+			"description": "Operating systems keep written data in memory and write it to disk later. Without help, the progress rate would show how fast memory fills, then stall at the end.\n\nOn Linux, every `--flush-interval` bytes of a copy, the range just written is started on its way to the disk without waiting. That keeps the disk busy and the rate honest. Other platforms don't have this call, so they rely on the flush at the end."
+		},
+		{
+			"file": "crates/core/src/report/counters.rs",
+			"line": 76,
+			"title": "Measuring everything",
+			"description": "Every disk call, read, write and hash goes through `counters.time(Op::…, || …)`, which adds its time, call count and bytes to the operation's counters.\n\nBecause everything is counted, the categories add up to the whole run. The end-of-run report can then say where the time actually went (reading the source, hashing, or the backup disk's metadata) instead of guessing. These counters are also what the dashboard draws its live figures from."
+		},
+		{
+			"file": "crates/core/src/report/design_report.rs",
+			"line": 197,
+			"title": "The verdict",
+			"description": "The design report at the end of each stats file finishes with a one-line verdict: what took the most time, and the most that the next design ideas could save.\n\n- A **hasher thread** could only hide the hashing behind the reads and writes.\n- **Two threads** could only overlap the source's work with the backup disk's.\n\nThe report has no file paths or host name, so users can paste it into an issue. This is how design changes get decided on measurements from real machines ([ADR-006](doc/adr/0006-copy-pipeline-design.md))."
+		},
+		{
+			"file": "crates/core/src/report/backup_stats/mod.rs",
+			"line": 25,
+			"title": "The run's shared state",
+			"description": "`BackupStats` is shared between the copy thread and the output thread: files and bytes so far, the file being worked on, the sets found and deleted, and the counters.\n\nFrontends read it to draw progress, and at the end it becomes the summary and design report saved in `dhb-set-…-stats.txt` beside the set."
+		},
+		{
+			"file": "crates/core/src/report/log/file.rs",
+			"line": 17,
+			"title": "The log file",
+			"description": "Every run writes its log beside its set, as `dhb-set-….log`: every event as the lines the plain command prints, then the summary or the error, and every warning again.\n\nThe lines come from `format_event` above, which both the plain command and the dashboard's scrolling log use, so all three say the same thing.\n\nIt's named `wip_dhb-set-….log` until the set is complete, so an unfinished backup's log sits beside its unfinished folder. A failure writing it doesn't stop the backup: the first error is kept, and reported as a warning at the end. Auto-delete keeps it when it deletes the set, like the stats file, as a record of what the set held."
+		},
+		{
+			"file": "crates/cli/src/plain.rs",
+			"line": 28,
+			"title": "Frontend 1: the plain log",
+			"description": "The plain frontend prints each event as one or more lines on stderr, as it happens, using the same lines as the log file. There's no progress line: the progress is the dashboard's job.\n\nIt's what cron jobs and scripts get, and its output is the same whether or not anyone is watching."
+		},
+		{
+			"file": "crates/cli/src/dashboard/render.rs",
+			"line": 90,
+			"title": "Frontend 2: the dashboard",
+			"description": "The dashboard is drawn **inline**, as a fixed-height area at the bottom of the terminal. The log scrolls above it into the normal scrollback, so nothing is lost when the run ends.\n\nDrawing is a pure function of a `View`, a plain struct of numbers sampled from the counters. That means the layout can be tested with made-up figures, without a terminal or a backup ([ADR-007](doc/adr/0007-live-dashboard.md))."
+		},
+		{
+			"file": "crates/core/src/disk/space.rs",
+			"line": 67,
+			"title": "Platform differences, for example",
+			"description": "Most platform differences are small `#[cfg]` blocks like this one.\n\nOn Windows, free space comes from asking the system about the path itself, which works for network shares too. Elsewhere it's looked up from the list of disks, and on Windows that lookup also needs a fix: `canonicalize` returns paths like `\\\\?\\C:\\Users\\…`, which never start with the `C:\\` that disks are listed under, so `without_verbatim_prefix` strips the prefix.\n\n[Getting started](doc/user/getting-started.md#platforms) lists what differs per platform for users."
+		},
+		{
+			"file": "crates/cli/tests/common/mod.rs",
+			"line": 18,
+			"title": "How it is tested",
+			"description": "Most tests are **outside-in**: they build the real binary, run it with `assert_cmd` against temporary folders, and check what ends up on disk. Checks include which files are hardlinks to which (`file_identity`), what's in the MD5 lists, and what the stats file says.\n\nTesting behaviour rather than internals is what made the big restructurings (the crate split, the copy pipeline) safe to do. The tests are grouped by topic in `crates/cli/tests/`. Background: [why automated tests matter](https://0x5.uk/2024/03/27/why-do-automated-tests-matter/)."
+		},
+		{
+			"file": ".github/workflows/_ci.yml",
+			"line": 65,
+			"title": "Built and tested everywhere",
+			"description": "CI builds for Linux, Windows, and macOS on both Intel and Apple Silicon, and runs the tests on each. GitHub's macOS runners are Apple Silicon, so the Intel build isn't tested on Intel.\n\nA push to `main` with a release-worthy commit (`feat:`, `fix:` and the like) makes a release automatically, with every platform's archive attached. Licences are checked with cargo-deny, and unused dependencies with cargo-machete."
+		},
+		{
+			"file": "doc/adr/0006-copy-pipeline-design.md",
+			"line": 1,
+			"title": "Where the decisions are written down",
+			"description": "The reasons behind the design are recorded as Architecture Decision Records in [doc/adr/](doc/adr/):\n\n1. streaming copy and MD5\n2. performance benchmarking\n3. the sysinfo crate for disk space\n4. automatic space management\n5. sparse files\n6. the copy pipeline\n7. the live dashboard\n8. trusting size and mtime\n\nIf you're wondering \"why is it done this way?\", the answer is probably in one of these."
+		},
+		{
+			"title": "Where next",
+			"description": "# Where next\n\n- **Using it:** the [user guide](doc/user/README.md), starting with [Getting started](doc/user/getting-started.md).\n- **Working on it:** the [development notes](doc/dev/development.md) (building, testing, linting) and [AGENTS.md](AGENTS.md) (a map of every module).\n- **Reporting something:** open an [issue](https://github.com/timabell/disk-hog-backup/issues), and include the design report from the end of the stats file. It contains no paths or host names, and it says a lot about what your disks are doing.\n\nThanks for taking the tour."
+		}
+	]
+}

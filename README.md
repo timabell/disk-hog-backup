@@ -6,16 +6,16 @@
 - Requires minimal user intervention.
 - Subsequent backups share identical files as hardlinks with previous backups
 	- Saving space without sacrificing backups as normal files and folders
+	- Including files that were moved, renamed, touched or duplicated
 - Automatic checksums - (but you do need to actually check them)
 	- Bit-rot is real!
 - No encryption / obfuscation / proprietary binary formats
   - Because LVM+LUKS can do that at the filesystem layer and the last thing you want when restoring is a bunch of files you can't read.
 - Automatic space management with `--auto-delete`
 	- Just-in-time deletion of old backups when disk space runs low
-	- Intelligent weighted-random selection favoring deletion of older backups
-	- Preserves temporal distribution of backups over time
+	- Weighted-random selection that thins out backups taken close together, keeping the rest spread out over time
 	- Keeps as many backup versions as possible in available space
-	- Perfect for external USB drives and limited storage scenarios
+- A live dashboard in the terminal, or a plain log for scripts, and a design report afterwards of where the time went
 
 # ⚠️ This is Beta software ⚠️
 
@@ -29,208 +29,31 @@ It is recommended to follow at a minimum the [3-2-1 backup rule](https://en.wiki
 
 # Installation
 
-## Nix flake
-
-A Nix flake wrapping the prebuilt release binary lives on the [`nix` branch](https://github.com/timabell/disk-hog-backup/tree/nix) of this repo. It's auto-updated whenever a release is published.
-
-Run without installing:
+Download the binaries for Linux, Windows or macOS from the [releases page](https://github.com/timabell/disk-hog-backup/releases), or use the Nix flake:
 
 ```sh
 nix run github:timabell/disk-hog-backup/nix -- --help
 ```
 
-Install into your profile:
-
-```sh
-nix profile install github:timabell/disk-hog-backup/nix
-```
-
-Reference from a NixOS / home-manager flake:
-
-```nix
-inputs.disk-hog-backup.url = "github:timabell/disk-hog-backup/nix";
-# then add to environment.systemPackages / home.packages:
-#   disk-hog-backup.packages.${pkgs.system}.default
-```
-
-The release binary is statically linked (musl), so it runs on NixOS without patching. Supported system: `x86_64-linux`.
+See [Getting started](doc/user/getting-started.md#install) for more ways to install.
 
 # Usage
 
-```
-disk-hog-backup --source <SOURCE> --destination <DESTINATION>
-```
-
-## Required Arguments
-
-- `--source <SOURCE>`: The directory to back up
-- `--destination <DESTINATION>`: The directory where backups will be stored
-
-## Optional Arguments
-
-- `--auto-delete`: Enable automatic deletion of old backups when disk space is low
-- `--no-size-check`: Don't add up the size of the source before starting. The size check walks the whole source first so progress can show a percentage and ETA; skip it for large sources or unattended backups where that isn't needed.
-- `--full-hash`: Always hash source files to decide whether they changed. By default a file whose size and modification time match its copy in an existing backup set is assumed unchanged and hardlinked without being read. Use this if you don't trust modification times (e.g. tools that change content but restore the old mtime); it is slower as every file is read in full.
-
-# Examples
-
-## Backing up your home directory to an external drive
-
-```bash
-# Back up your documents to an external drive
-disk-hog-backup --source /home/username/Documents --destination /media/username/ExternalDrive/backups
-
-# Back up your entire home directory
-disk-hog-backup --source /home/username --destination /media/username/ExternalDrive/backups
+```sh
+disk-hog-backup --source ~/Documents --destination /media/$USER/backup-disk/backups
 ```
 
-## Using Auto-Delete for Limited Storage
+In a terminal it shows a live dashboard of the run; otherwise, for example from a script or cron, it prints a plain log.
 
-When backing up to external drives or limited storage devices, use the `--auto-delete` flag to automatically manage space:
+Run it again whenever you want another backup: each run makes a new complete, browsable backup set in the destination, and only takes space for what changed. Add `--auto-delete` to delete old backups automatically when the disk fills up. Run `disk-hog-backup --help`, or see the [options reference](doc/user/options.md), for every option.
 
-```bash
-# Automatically delete old backups when space runs low
-disk-hog-backup --source /home/username/Documents \
-                --destination /media/username/ExternalDrive/backups \
-                --auto-delete
-```
+# User guide
 
-### How Auto-Delete Works
+The [user guide](doc/user/README.md) covers everything else, from installing to restoring and troubleshooting.
 
-The `--auto-delete` feature intelligently manages disk space by:
+# Performance reports
 
-1. **Just-in-time detection**: Before copying each file, checks if there's sufficient space available
-2. **Smart deletion**: When space is low, automatically deletes old backup sets using a weighted-random algorithm that:
-   - Favors deletion of older backups
-   - Preserves good temporal distribution across all backups
-   - Handles irregular backup schedules gracefully
-   - Always keeps at least one previous backup (for hard-linking)
-3. **Transparent operation**: Shows clear messages when auto-deletion occurs, including which backup set was deleted
-
-**Example scenario**: Backing up to a 100MB external drive with 10MB files:
-- First backup: Creates backup set #1 (10MB used)
-- Second backup: Creates backup set #2 (20MB used - files hard-linked where unchanged)
-- Continues until disk is nearly full...
-- When space runs low: Automatically deletes oldest backup set before copying next file
-- Result: Maintains as many backup versions as possible within available space
-
-See [ADR-004](doc/adr/0004-automatic-space-management-and-testing-strategy.md) for implementation details.
-
-## Scheduled Backups with cron
-
-To run backups automatically, you can add a cron job:
-
-```bash
-# Edit your crontab
-crontab -e
-
-# Add a line to run backups daily at 2 AM
-0 2 * * * /usr/local/bin/disk-hog-backup --source /home/username --destination /media/username/ExternalDrive/backups
-
-# Or with auto-delete for limited storage
-0 2 * * * /usr/local/bin/disk-hog-backup --source /home/username --destination /media/username/ExternalDrive/backups --auto-delete
-```
-
-# Verifying Backups
-
-Disk Hog Backup creates MD5 checksums of all backed-up files, making it easy to verify the integrity of your backups using standard tools. The checksums are stored in a file called `disk-hog-backup-hashes.md5`, and a checksum of this file is stored in `disk-hog-backup-hashes.md5.md5`.
-
-To verify your backups:
-
-1. First, verify the integrity of the checksums file itself:
-
-```bash
-cd /path/to/backup/set
-md5sum -c disk-hog-backup-hashes.md5.md5
-# Should output: disk-hog-backup-hashes.md5: OK
-```
-
-2. Then verify all files in the backup:
-
-```bash
-cd /path/to/backup/set
-md5sum -c disk-hog-backup-hashes.md5
-# Will check all files listed in the disk-hog-backup-hashes.md5 file
-```
-
-This allows you to detect any file corruption that might have occurred since the backup was created.
-
-# Spotting lost/corrupt files (bit-rot)
-
-If you accidentally delete a file or it becomes corrupted on your source disk before, it might be rotated out of your backups and lost forever before you realize.
-
-My solution to this is supported by the hash files generated by disk-hog-backup but is not part of the tool itself. The way I deal with it is that once the backup has completed and generated new hashes for everything that was backed up, I run my [awol-hashes.sh](https://gist.github.com/timabell/f7f776c7f0792ea13ef44798082b9935) shell script, which diffs the most recent checksums with the previous backup's checksums.
-
-This tool uses [my fork of md5-tools](https://github.com/timabell/md5-tools) and a little utility called [paths2html](https://github.com/timabell/paths2html) that I created to generate an collapsible view of every hash (i.e. file contents) that once existed but is no longer anywhere in the latest backup set.
-
-By reviewing the generated list of missing hashes I can quickly spot any unexpected lost data and see areas of change due to intentional modification/deletion.
-
-# Tips
-
-- Mount your external drive to a consistent location for scheduled backups
-- Use `.dhbignore` files (see below) to exclude temporary files and large directories you don't need to back up
-- Check the backup logs periodically to ensure everything is working correctly
-- Periodically verify your backups using the md5sum commands above to ensure data integrity
-- For limited storage devices (external USB drives, etc.), use `--auto-delete` to maximize the number of backup versions that fit
-- The `--auto-delete` feature is opt-in to prevent surprise deletions - only enable it when you understand the behavior
-
-# Ignoring Files
-
-Disk Hog Backup supports ignoring files and directories using `.dhbignore` files. These files work similarly to `.gitignore` files, allowing you to specify patterns for files and directories that should be excluded from the backup.
-
-## Creating a .dhbignore File
-
-Create a file named `.dhbignore` in the source folder. The ignore patterns will apply to that directory and all its subdirectories.
-
-You can also put `.dhbignore` files in subfolders. Their patterns apply only within that subfolder, on top of the patterns from the folders above it. Patterns starting with `/` (or with a `/` in the middle) are relative to the folder containing the `.dhbignore` file they are in.
-
-## Ignore Patterns
-
-The `.dhbignore` file supports the following pattern syntax:
-
-- `#` for comments
-- `*` as a wildcard (e.g., `*.tmp` ignores all files with the .tmp extension). It does not match across a `/`
-- `?` to match any single character
-- `[...]` to match one character from a set (e.g., `[Tt]rash` matches `Trash` and `trash`), including ranges (`[0-9]`) and negation (`[!a]` matches any character except `a`)
-- `/` at the start or in the middle of a pattern to match relative to the source folder only (e.g., `/tmp` or `.local/share/Trash`); otherwise the pattern matches a file or folder name at any depth
-- `/` at the end of a pattern to match directories (e.g., `build/` ignores the build directory)
-- `!` at the beginning of a pattern to negate a previous pattern (e.g., `!important.log` includes important.log even if it matches a previous pattern like `*.log`)
-
-## Example .dhbignore File
-
-```
-# ignore anywhere
-.cache/
-.thumbnails/
-
-# ignore at root of source only
-/.asdf
-/.dbus
-/.dropbox
-/.gvs
-/.hplip
-/.java
-/.local/share/Trash/
-/.npm
-/.nuget
-/VirtalBox VMs
-/docker
-/no-sync
-
-# ignore flatpack installs
-/.var/app
-
-# ignore Virtual disk images anywhere
-*.vdi
-
-
-# This is ~/tmp not actually /tmp
-/tmp
-
-# Log files, except important ones
-*.log
-!important.log
-```
+Each run's stats file (`dhb-set-…-stats.txt`, beside the set) ends with a design report of where the time went. It holds no paths or host name. Reports from different hardware are how the tool gets tuned ([ADR-006](doc/adr/0006-copy-pipeline-design.md)), so if you're happy to, please share one in [an issue](https://github.com/timabell/disk-hog-backup/issues), especially from a setup unlike an SSD backing up to a USB hard disk. See [The design report](doc/user/output.md#the-design-report).
 
 # Inspiration
 
@@ -242,7 +65,9 @@ The `.dhbignore` file supports the following pattern syntax:
 
 # Development
 
-See [doc/development.md](doc/development.md) for build instructions, testing, release process, and code design.
+See [doc/dev/development.md](doc/dev/development.md) for build instructions, testing, release process, and code design.
+
+For a guided walk through the code, open the project in VS Code with the [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.codetour) extension and start "A tour of disk-hog-backup" ([`.tours/disk-hog-backup.tour`](.tours/disk-hog-backup.tour)). It's written for anyone curious about how it works, not just contributors.
 
 # Alternative tools
 

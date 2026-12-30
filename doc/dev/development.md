@@ -1,0 +1,81 @@
+# Development
+
+## Build, Test, and Lint
+
+```bash
+cargo build              # Build the project
+cargo test               # Run all tests
+cargo test <test_name>   # Run a single test
+./lint.sh                # Run all linting (fmt, clippy, license check, yamllint)
+cargo run -- --source <dir> --destination <dir>            # Run it: the dashboard in a terminal
+cargo run -- --source <dir> --destination <dir> --no-tui   # Run it with the plain log
+```
+
+With Nix, `shell.nix` has the lint tools `./lint.sh` and CI use (cargo-deny, cargo-machete and yamllint). With [direnv](https://direnv.net/), `.envrc` loads it whenever you `cd` into the repo: run `direnv allow` once to trust it. Without direnv, run `nix-shell`. Rust itself comes from rustup at the version in `.tool-versions`.
+
+## Testing Approach
+
+Tests are outside-in (end-to-end) using `assert_cmd` to run the binary. Tests use `tempfile` for temporary directories. Tests are grouped by topic in `crates/cli/tests/*.rs`, with shared helpers in `crates/cli/tests/common/mod.rs`.
+
+For background on this testing philosophy, see: https://0x5.uk/2024/03/27/why-do-automated-tests-matter/
+
+## Commit Message Prefixes
+
+From `.github/cliff.toml`, these prefixes trigger automatic releases:
+
+- `security:` - Security fixes
+- `feat:` - New features
+- `fix:` - Bug fixes
+- `perf:` - Performance improvements
+- `chore:` - Maintenance tasks
+- `refactor:` - Code refactoring
+- `doc:` - Documentation changes
+
+Commits without these prefixes will not trigger a release.
+
+## Release Process
+
+Releases are fully automatic when pushing to main:
+
+1. CI runs on every push to main
+2. Pipeline checks if commits contain release-worthy prefixes (above)
+3. If release-worthy commits exist:
+   - Calculates next version using git-cliff
+   - Rebuilds with version embedded in binary
+   - Creates git tag
+   - Publishes GitHub release with artifacts
+4. If no release-worthy commits: just runs CI, no release
+
+### Version Bumping
+
+By default, releases increment the patch version (e.g., 0.5.1 -> 0.5.2).
+
+To bump minor or major version, add a footer to your commit message:
+
+```
+feat: Add new backup compression feature
+
+Implements gzip compression for backup files.
+
+bump: minor
+```
+
+Valid footers:
+- `bump: minor` - e.g., 0.5.2 -> 0.6.0
+- `bump: major` - e.g., 0.5.2 -> 1.0.0
+
+### Preview Release Notes
+
+```bash
+./release-notes.sh --preview  # Preview what next release notes will look like
+./release-notes.sh            # View latest release notes
+```
+
+## Code Design
+
+The workspace has two crates: `crates/core` is the backup engine, which never prints and is driven through a `Frontend` it sends events to; `crates/cli` is the `disk-hog-backup` command, with its two frontends, the dashboard and the plain log. See [AGENTS.md](../../AGENTS.md) for what's where.
+
+* [A tour of the code](../../.tours/disk-hog-backup.tour), for the [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.codetour) extension: from running a backup to the finished set, the two frontends, and building on every platform. Its steps are anchored to line numbers, so move them when the code they point at moves.
+* [Outside-in-tests](https://pod.0x5.uk/25)
+* [Architecture Decision Records (ADRs)](../adr/)
+* [Threading Architecture](threading.md) - How each file is copied, on one thread
