@@ -1,5 +1,9 @@
+pub mod context;
 pub mod copy_file;
 pub mod copy_folder;
+mod data;
 pub mod flush;
 mod ignore_patterns;
-// dhcopy = disk-hog-copy, just to make it a bit less ambiguous than just "copy"
+mod link;
+mod metadata;
+pub mod space;
