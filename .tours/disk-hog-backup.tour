@@ -136,31 +136,31 @@
 		},
 		{
 			"file": "crates/core/src/file/backup_file.rs",
-			"line": 73,
+			"line": 45,
 			"title": "Backing up one file",
 			"description": "The heart of the program: what to do with one file.\n\nThe source's metadata was already looked up during the walk and is passed in, so it's never looked up twice (\"stat once\" in ADR-006). The aim throughout is to **read each source file at most once and write nothing that isn't needed.**"
 		},
 		{
 			"file": "crates/core/src/file/backup_file.rs",
-			"line": 115,
+			"line": 87,
 			"title": "The fast path: unchanged files",
 			"description": "If a file has the same size and modification time as the newest copy at the same path, it's linked to that copy **without being read at all**.\n\nThis is what makes a second backup of a big folder take seconds rather than hours. It trusts the modification time, as rsync and make do. [ADR-008](doc/adr/0008-trust-size-and-mtime.md) records why that's safe enough, and `--full-hash` turns it off."
 		},
 		{
 			"file": "crates/core/src/file/backup_file.rs",
-			"line": 162,
+			"line": 134,
 			"title": "Hash first, or write as you go",
 			"description": "Anything else has to be read and hashed to find out whether its content already exists somewhere. There are two strategies:\n\n- **Small files** (up to `--memory-limit`, 64 MiB) are read into memory and hashed *before* anything is written, so a file whose content exists is never written at all.\n- **Large files** are read, hashed and written in a single pass, as holding them in memory would be too costly. If the content turns out to exist, the copy is replaced by a link. That write was wasted, and the design report counts it, so the limit can be tuned with real numbers."
 		},
 		{
-			"file": "crates/core/src/file/backup_file.rs",
-			"line": 49,
+			"file": "crates/core/src/file/find_copies.rs",
+			"line": 29,
 			"title": "A subtle one: shared metadata",
 			"description": "A hardlink isn't a copy: every name for it shares **one** set of metadata (modification time, permissions).\n\nSo if this file is linked to a copy that also belongs to a *different* source file, giving it this file's mtime would change that other file's copy too. The next backup would then see the other file as changed, re-link it, change this one, and so on forever.\n\nThese rules say when a copy may only be linked to if its metadata already matches. The trade-off this forces, preferring space and content over metadata, is explained for users in [the metadata trade-off](doc/user/metadata-trade-off.md)."
 		},
 		{
 			"file": "crates/core/src/file/backup_file.rs",
-			"line": 216,
+			"line": 188,
 			"title": "Trying each copy in turn",
 			"description": "`link_targets` lists the existing copies with this content, best first: the same path in an earlier set (newest first), then the same content at another path, then files already backed up in this run.\n\nEach is tried in turn. A copy might have been deleted by auto-delete a moment ago, its metadata might rule it out, or it might have reached the filesystem's link limit. If none can be used, the file is written: from memory if it was small, or kept as already streamed if it was large."
 		},

@@ -3,6 +3,7 @@
 
 pub mod backup_file;
 mod data;
+mod find_copies;
 mod link;
 mod metadata;
 mod write;

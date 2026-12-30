@@ -39,6 +39,7 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `size_check.rs` - Adding up the source first, for percentage and ETA
 - `file/` - Backing up one file
   - `backup_file.rs` - Decide whether it's unchanged, linked by content, or copied, and do it
+  - `find_copies.rs` - The existing copies a file could be linked to, best first, and its file case
   - `data.rs` - Reading and hashing, into memory or streamed, and writing the copy
   - `write.rs` - Writing a new copy, sparse, with background flushes, counting the writes
   - `link.rs` - Hardlinking, and copying when an inode's link cap is reached
