@@ -4,9 +4,8 @@ use std::path::{Path, PathBuf};
 
 use crate::backup_disk::make_room::ensure_space;
 use crate::backup_disk::sync::sync_filesystem;
-use crate::backup_sets::WIP_PREFIX;
 use crate::backup_sets::existing_sets::ExistingSets;
-use crate::backup_sets::set_namer;
+use crate::backup_sets::set_name::{self, WIP_PREFIX};
 use crate::context::{BackupContext, CopyConfig};
 use crate::disk_space;
 use crate::error::{BackupError, about};
@@ -180,7 +179,7 @@ fn run(
 
 	// The final name (without wip_) is the session id, so the MD5 list and
 	// stats files are named for the complete set
-	let set_name = set_namer::generate_backup_set_name();
+	let set_name = set_name::generate_backup_set_name();
 	let wip_set_path = backup_root.join(format!("{}{}", WIP_PREFIX, set_name));
 
 	// Look up the environment first, then create the stats, so the run's

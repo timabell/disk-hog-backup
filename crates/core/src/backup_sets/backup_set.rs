@@ -1,6 +1,6 @@
 //! Finding the backup sets in the backup folder
 
-use super::BACKUP_SET_PREFIX;
+use super::set_name::{BACKUP_SET_PREFIX, parse_set_name_time};
 use crate::error::BackupError;
 use std::fs;
 use std::io;
@@ -59,30 +59,9 @@ pub fn list_backup_sets(dest: &Path) -> io::Result<Vec<BackupSetInfo>> {
 	Ok(sets)
 }
 
-/// When a backup set was made, from its name (dhb-set-YYYYMMDD-HHMMSS, UTC).
-/// Filesystem timestamps of set folders are never used: some filesystems
-/// don't record creation times, and copying sets to another disk resets
-/// them, which made every set look the same age and none deletable (#105).
-pub(crate) fn parse_set_name_time(name: &str) -> Option<SystemTime> {
-	let timestamp = name.strip_prefix(BACKUP_SET_PREFIX)?;
-	let time = chrono::NaiveDateTime::parse_from_str(timestamp, "%Y%m%d-%H%M%S").ok()?;
-	Some(time.and_utc().into())
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
-
-	#[test]
-	fn test_set_time_comes_from_name() {
-		let time = parse_set_name_time("dhb-set-20251108-220000").unwrap();
-		let expected: SystemTime = chrono::DateTime::parse_from_rfc3339("2025-11-08T22:00:00Z")
-			.unwrap()
-			.into();
-		assert_eq!(time, expected);
-		assert!(parse_set_name_time("dhb-set-garbage").is_none());
-		assert!(parse_set_name_time("wip_dhb-set-20251108-220000").is_none());
-	}
 
 	#[test]
 	fn test_list_backup_sets_dates_sets_only_by_name() -> io::Result<()> {

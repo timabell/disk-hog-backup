@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use crate::backup_sets::BACKUP_SET_PREFIX;
+use crate::backup_sets::set_name::BACKUP_SET_PREFIX;
 
 /// Why a backup failed. Inside the engine these travel as an [`io::Error`]
 /// carrying this as its payload, and [`backup`](crate::backup::backup)

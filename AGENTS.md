@@ -45,12 +45,12 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `flush.rs` - Background flushes while writing (Linux)
   - `sync.rs` - Making everything written durable before and after the set is renamed
 - `backup_sets/` - The sets on the backup disk
+  - `set_name.rs` - Set names (dhb-set-YYYYMMDD-HHMMSS, and the `wip_` prefix): making one, and reading back its date
   - `backup_set.rs` - Listing backup sets, dated by name (a `dhb-set-` folder without a valid date is an error)
   - `choose_set_to_delete.rs` - Which set auto-delete removes next, weighted-random
   - `delete_set.rs` - Deleting a set, keeping its stats and log
   - `md5_store.rs` - MD5 hash file storage and lookup
   - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)
-  - `set_namer.rs` - Timestamp-based naming (dhb-set-YYYYMMDD-HHMMSS)
 - `report/` - What a run measures and reports (ADR-006)
   - `backup_stats/` - `BackupStats`, shared by the copy and output threads, and sampled by frontends for progress; `summary.rs` formats the summary saved with each set
   - `counters.rs` - Time, calls and bytes per operation, and counts per file case
