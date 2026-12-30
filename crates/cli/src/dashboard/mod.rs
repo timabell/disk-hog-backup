@@ -103,6 +103,7 @@ impl<B: Backend + Write> Dashboard<B> {
 			total_bytes,
 			total_files,
 			skipped: stats.skipped(),
+			warnings: stats.warning_count(),
 			free: stats.live_available(),
 			unwritten: crate::meminfo::unwritten_bytes(),
 			sets,

@@ -23,7 +23,7 @@ pub(super) const LOG_LINES: usize = 6;
 const PROGRESS_HEIGHT: u16 = 2;
 
 /// Lines in the Outcomes and Backup disk panels
-const OUTCOMES_HEIGHT: u16 = 7;
+const OUTCOMES_HEIGHT: u16 = 8;
 
 /// Time categories shown, the largest first
 const TIME_ROWS: usize = 4;
@@ -68,6 +68,8 @@ pub struct View {
 	pub total_bytes: u64,
 	pub total_files: u64,
 	pub skipped: Skipped,
+	/// Warnings so far: problems the backup carried on past
+	pub warnings: usize,
 	/// Free space on the backup disk
 	pub free: Option<u64>,
 	/// Data the OS is holding for the disks, not yet written (Linux only)
@@ -296,7 +298,15 @@ fn outcome_lines(view: &View) -> Vec<Line<'static>> {
 	if link_cap.count > 0 {
 		waste_line.push_str(&format!("link cap: {} copied", thousands(link_cap.count)));
 	}
-	[
+	let warnings_line = Line::styled(
+		format!(" {:<18} {:>9}", "warnings", thousands(view.warnings as u64)),
+		if view.warnings > 0 {
+			Style::new().add_modifier(Modifier::BOLD)
+		} else {
+			Style::new()
+		},
+	);
+	let mut lines: Vec<Line> = [
 		row("unchanged", sum(&[FileCase::Unchanged]), "linked"),
 		row(
 			"new content",
@@ -315,7 +325,9 @@ fn outcome_lines(view: &View) -> Vec<Line<'static>> {
 	]
 	.into_iter()
 	.map(Line::raw)
-	.collect()
+	.collect();
+	lines.push(warnings_line);
+	lines
 }
 
 fn disk_lines(view: &View) -> Vec<String> {
@@ -532,6 +544,7 @@ mod tests {
 				inaccessible: 3,
 				vanished: 0,
 			},
+			warnings: 3,
 			free: Some(1_210_000_000_000),
 			unwritten: Some(1_900_000_000),
 			sets: vec![
@@ -601,6 +614,7 @@ mod tests {
 				"unchanged            181,204   384.0 GiB  linked",
 				"new content            2,104    12.8 GiB  copied",
 				"skipped            9 ignored, 3 inaccessible",
+				"warnings                   3",
 				// Backup disk and sets
 				"free 1.1 TiB   written this run 12.9 GiB",
 				"unwritten in memory 1.8 GiB",

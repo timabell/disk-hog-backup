@@ -396,6 +396,15 @@ impl BackupStats {
 			.unwrap_or_default()
 	}
 
+	/// How many warnings so far, without copying them
+	pub fn warning_count(&self) -> usize {
+		self.inner
+			.warnings
+			.lock()
+			.map(|v| v.len())
+			.unwrap_or_default()
+	}
+
 	/// Bytes of source files backed up so far, linked or copied
 	pub fn bytes_processed(&self) -> u64 {
 		self.inner.bytes_copied.load(Ordering::Relaxed)

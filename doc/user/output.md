@@ -24,6 +24,7 @@ In a terminal (stdout and stderr both terminals), or with `--tui`, it shows a da
  duplicate                  0         0 B  linked │ sets 23 (2025-03-01 … 2026-12-21)
  wasted writes                   190.7 MiB        │ deleted this run: none
  skipped            9 ignored, 3 inaccessible     │
+ warnings                   0                     │
  ─ Time (now / run) ─────────────── ─ Calls (now) ──────────────── ─ Rates (now / max) ─────────
  backup disk metadata  71% /  64%  │ src meta    2,310/s  4.3 µs  │ read      96 / 520 MB/s
  backup disk writes    18% /  22%  │ dst meta      310/s  2.29 ms │ hash      96 / 1100 MB/s
@@ -43,7 +44,7 @@ In a terminal (stdout and stderr both terminals), or with `--tui`, it shows a da
 | Panel | Shows |
 |---|---|
 | Progress (top two lines) | the set being written and where; bytes and files done of the total, elapsed time, ETA, and the rate now and over the run |
-| Outcomes | files and bytes by what happened to them (see [How it works](how-it-works.md#backing-up-each-file)); bytes written and then replaced by a link ("wasted"); copies made because a file couldn't take another link; paths skipped and why |
+| Outcomes | files and bytes by what happened to them (see [How it works](how-it-works.md#backing-up-each-file)); bytes written and then replaced by a link ("wasted"); copies made because a file couldn't take another link; paths skipped and why; how many warnings there have been (problems it carried on past, such as a file it couldn't read), in bold if any. Each warning is in the Log panel as it happens and repeated after the summary |
 | Backup disk | free space, bytes written by this run, and on Linux how much data the OS is still holding in memory for the disks. While that grows, the write rate is the rate into memory, not to the disk |
 | Backup sets | the set being written, how many sets there are with the oldest and newest, and any deleted by `--auto-delete` in this run |
 | Time | where the time is going, as a share of the time, now and over the run. The categories are the same as the [design report](#the-design-report)'s |
