@@ -6,7 +6,7 @@
   "steps": [
     {
       "title": "Introduction",
-      "description": "# The copy flow and the live display\n\nThis tour follows one backup run through the code added for [ADR-006](doc/adr/0006-copy-pipeline-design.md) (copy pipeline and design report) and [ADR-007](doc/adr/0007-live-dashboard.md) (live dashboard).\n\nThe shape of it:\n\n1. **One copy thread** walks the source and backs up each file: link it, write it from memory, or stream it.\n2. **Counters** time every disk call, read, write and hash, so the time adds up to the run.\n3. **An output thread** prints a record per file, as plain lines or the dashboard, and draws the live view from the same counters.\n4. At the end, the **design report** turns the counters into a verdict on where the time went.\n\nSee also [doc/dev/threading.md](doc/dev/threading.md)."
+      "description": "# The copy flow and the live display\n\nThis tour follows one backup run through the code added for [ADR-006](doc/adr/0006-copy-pipeline-design.md) (copy pipeline and design report) and [ADR-007](doc/adr/0007-live-dashboard.md) (live dashboard).\n\nThe shape of it:\n\n1. **One copy thread** walks the source and backs up each file: link it, write it from memory, or stream it.\n2. **Counters** time every disk call, read, write and hash, so the time adds up to the run.\n3. **An output thread** prints a record per file, as plain lines or the dashboard, and draws the live view from the same counters.\n4. At the end, the **design report** turns the counters into a verdict on where the time went.\n\nWhere things live:\n\n- `src/backup.rs`: one run, start to finish\n- `src/dhcopy/`: the walk (`copy_folder.rs`), each file's decision (`copy_file.rs`), and the jobs it hands off: `data.rs` (read, hash, write), `link.rs`, `metadata.rs`, `space.rs` (auto-delete), `flush.rs`, `size_check.rs`\n- `src/report/`: the counters, the run's stats and summary, the design report and the environment\n- `src/output/`: the log, the plain display and the dashboard (`dashboard/mod.rs` samples, `dashboard/render.rs` draws)\n\nSee also [doc/dev/threading.md](doc/dev/threading.md), and the [user guide](doc/user/README.md) for what this looks like from outside."
     },
     {
       "file": "src/main.rs",
@@ -16,103 +16,103 @@
     },
     {
       "file": "src/backup.rs",
-      "line": 61,
+      "line": 67,
       "title": "Settings, as the report sees them",
       "description": "`BackupOptions::settings()` lists the settings in effect. The same list goes into the design report and the dashboard's Settings line, so a shared report says exactly what a run was configured with."
     },
     {
       "file": "src/backup.rs",
-      "line": 90,
+      "line": 96,
       "title": "Dashboard or plain lines?",
       "description": "The dashboard is shown only if it's not turned off **and** both stdout and stderr are terminals (`Output::dashboard_possible`). Piped or redirected output always gets plain lines, so logs never fill with escape codes."
     },
     {
-      "file": "src/dhcopy/copy_folder.rs",
-      "line": 172,
+      "file": "src/backup.rs",
+      "line": 212,
       "title": "Environment, before the clock matters",
-      "description": "The OS, CPU, memory and each disk's storage stack (LUKS, LVM, USB, rotational…) are detected **before** the backup context is made, so detection doesn't show up as unexplained \"other\" time in the report.\n\nSee `src/report/environment.rs`, which walks `/sys/block` on Linux."
+      "description": "The OS, CPU, memory and each disk's storage stack (LUKS, LVM, USB, rotational…) are detected **before** the backup context is made in `copy_into_set`, which sets up the run, so detection doesn't show up as unexplained \"other\" time in the report.\n\nSee `src/report/environment.rs`, which walks `/sys/block` on Linux."
     },
     {
-      "file": "src/dhcopy/copy_folder.rs",
-      "line": 192,
+      "file": "src/backup.rs",
+      "line": 237,
       "title": "Size check: bytes and files",
       "description": "The walk before the backup now counts files as well as bytes, so the dashboard can show \"181,204 of ~330,000 files\" as well as a percentage and ETA. Its stat calls are timed as source metadata like everything else."
     },
     {
-      "file": "src/dhcopy/copy_folder.rs",
-      "line": 211,
+      "file": "src/backup.rs",
+      "line": 253,
       "title": "Start the output thread",
-      "description": "From here until `output.finish()` the copy code doesn't print. `context.log` is a handle that sends records to the output thread; after the walk it goes back to `Log::direct()` (plain `eprintln!`)."
+      "description": "From here until `output.finish()` the copy code doesn't print; `copy_folder::copy_folder` does the walk in between. `context.log` is a handle that sends records to the output thread; after the walk it goes back to `Log::direct()` (plain `eprintln!`)."
     },
     {
       "file": "src/dhcopy/copy_folder.rs",
-      "line": 450,
+      "line": 227,
       "title": "Stat each file once",
       "description": "ADR-006 step 2. The directory entry's metadata is looked up once here and passed down to `copy_file`. Before, a file was stat'ed about 13 times and its parent folder created again for every file; strace now shows about 3 `statx` calls per unchanged file."
     },
     {
-      "file": "src/dhcopy/copy_file.rs",
-      "line": 36,
+      "file": "src/dhcopy/context.rs",
+      "line": 15,
       "title": "BackupContext",
       "description": "State carried through the walk:\n\n- `existing_sets`: an index of every earlier set's MD5 list, to find link sources anywhere, not just in the latest set.\n- `this_run`: hash → path of files already backed up in this run, so duplicates within one backup are linked.\n- `buffer`: reused for reading small files into memory.\n- `log`: the handle to the output thread."
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 219,
+      "line": 73,
       "title": "copy_file: one file",
       "description": "Everything for one file happens here, on one thread. ADR-006 dropped the reader/hasher/writer threads of ADR-001: the OS's read-ahead and write-back already overlap disk work, and the design report can now say whether threads would help."
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 230,
+      "line": 84,
       "title": "The current file",
       "description": "The one thing the counters don't hold. One write per file into shared state: path, size and how many bytes had been read when the file started. The dashboard uses that to show the file in progress, with a percentage if it's large."
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 261,
+      "line": 115,
       "title": "Case 1: unchanged",
       "description": "If the size and mtime match the newest earlier copy at the same path, hardlink it **without reading** (unless `--full-hash`). This is the common case, and costs a few metadata calls.\n\nIf the existing copy already has the most hardlinks the filesystem allows, it's copied instead (\"link cap\")."
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 307,
+      "line": 162,
       "title": "Case 2: small files, hash first",
       "description": "Up to `--memory-limit`, the file is read into memory and hashed **before** anything is written. If its content exists already (moved, renamed, touched, reverted, or a duplicate), it's linked and never written."
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 329,
+      "line": 184,
       "title": "Case 3: large files, stream",
       "description": "Above the limit, the file is read, hashed and written in one pass. If its content turns out to exist already, the copy is replaced by a link afterwards; the bytes written are counted as **waste** in the report, so you can tell if the memory limit is too low."
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 336,
+      "line": 191,
       "title": "Where could it be linked from?",
       "description": "`link_targets` lists the candidates in order, and picks the file case for the report:\n\n1. the same path in an earlier set (touched, reverted)\n2. the same content at another path (moved)\n3. the same content earlier in this run (duplicate)\n\nWith no match the file is new or changed."
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 195,
+      "line": 49,
       "title": "Linked files share metadata",
       "description": "Hardlinked paths share one mtime and one set of permissions. Linking two files whose metadata differs, then setting it for one, makes the other look changed next time, and so on every run.\n\nSo a candidate that might be shared with another live file is only linked if its metadata already matches; otherwise the file gets its own copy, and the log says why."
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 355,
+      "line": 210,
       "title": "Trying each candidate",
       "description": "For each candidate: check the metadata rule, then try the link. A missing target moves on to the next; when it links, any streamed copy becomes waste."
     },
     {
-      "file": "src/dhcopy/copy_file.rs",
-      "line": 829,
+      "file": "src/dhcopy/link.rs",
+      "line": 38,
       "title": "Linking over a copy safely",
       "description": "When a large file was already written, the link is made beside it (`.dhb-link`) and renamed over the copy, so if linking fails the copy is still there."
     },
     {
-      "file": "src/dhcopy/copy_file.rs",
-      "line": 708,
+      "file": "src/dhcopy/data.rs",
+      "line": 130,
       "title": "SparseWriter",
       "description": "Writes skip 4 KiB blocks of zeros, leaving holes, so sparse files (disk images) stay sparse in the backup. After each write it calls the flusher."
     },
@@ -124,7 +124,7 @@
     },
     {
       "file": "src/dhcopy/copy_file.rs",
-      "line": 558,
+      "line": 391,
       "title": "finish_file",
       "description": "Records the file case and bytes in the counters, adds the hash to the new MD5 list and to `this_run`, clears the current file, and sends one `FileRecord` to the log."
     },
@@ -172,37 +172,37 @@
     },
     {
       "file": "src/output/plain.rs",
-      "line": 77,
+      "line": 82,
       "title": "A log line",
       "description": "```\n  moved     linked   46.7 KiB    165 µs  photos/a.jpg (same content as dhb-set-…/old/a.jpg)\n```\nThe same format is used in the dashboard's Recent files panel."
     },
     {
-      "file": "src/output/dashboard.rs",
-      "line": 60,
+      "file": "src/output/dashboard/render.rs",
+      "line": 59,
       "title": "View: everything drawn",
       "description": "The dashboard draws from a `View`: run and \"now\" snapshots, totals, skipped counts, disk space, sets, the highest rates seen, settings, recent files and the current file. Rendering is a pure function of a View, so tests draw made-up views into ratatui's `TestBackend`."
     },
     {
-      "file": "src/output/dashboard.rs",
-      "line": 126,
+      "file": "src/output/dashboard/mod.rs",
+      "line": 67,
       "title": "Building the view",
       "description": "Each redraw takes a snapshot, keeps a ring of them over `--dashboard-window`, and works out \"now\" as newest minus oldest. It also tracks the highest rate seen for read, hash and write."
     },
     {
-      "file": "src/output/dashboard.rs",
-      "line": 54,
+      "file": "src/output/dashboard/render.rs",
+      "line": 53,
       "title": "Rates that mean something",
       "description": "A rate over a few microseconds is noise (a 3-byte file written in 1µs is \"3 MB/s\"). A rate only shows, and only counts towards the maximum, once its operation took 20ms in the window."
     },
     {
-      "file": "src/output/dashboard.rs",
-      "line": 182,
+      "file": "src/output/dashboard/mod.rs",
+      "line": 123,
       "title": "Log lines above the dashboard",
       "description": "ratatui's `Viewport::Inline` keeps a fixed area at the bottom of the terminal. `insert_before` prints the batch of log lines above it into the normal scrollback, once per redraw, so the log is all still there after the run."
     },
     {
-      "file": "src/output/dashboard.rs",
-      "line": 216,
+      "file": "src/output/dashboard/render.rs",
+      "line": 87,
       "title": "render: the layout",
       "description": "```\n progress bar, %, ETA / bytes, files, elapsed, rates\n ─ Outcomes ──────────── ─ Backup disk ─────────\n ─ Time (now/run) ─ ─ Calls (now) ─ ─ Rates (now/max) ─\n verdict (now) / settings\n ─ Recent files ────────────────────────────────\n```\nWith fewer than 24 lines it shows Progress and Recent files; with fewer than 9, Progress alone."
     },
@@ -213,20 +213,20 @@
       "description": "On Linux, `Dirty + Writeback` from `/proc/meminfo`: data the OS still holds in memory for the disks. Shown beside the write rate: while it grows, the writes are going into memory, not to the disk."
     },
     {
-      "file": "src/output/dashboard.rs",
-      "line": 572,
+      "file": "src/output/dashboard/render.rs",
+      "line": 443,
       "title": "The file in progress",
       "description": "The last line of Recent files is the current file, dimmed, with how far through it is (bytes read since it started, from `CurrentFile.read_at_start`)."
     },
     {
-      "file": "src/output/dashboard.rs",
-      "line": 764,
+      "file": "src/output/dashboard/render.rs",
+      "line": 636,
       "title": "Testing the dashboard",
       "description": "A made-up view drawn at 110×24, checked for each panel's text. No backup, no terminal needed."
     },
     {
       "file": "src/backup.rs",
-      "line": 153,
+      "line": 159,
       "title": "Final sync, timed",
       "description": "After the walk, everything is synced to the backup disk before the set is renamed from `wip_` to its final name. That time is its own category in the report."
     },
@@ -243,10 +243,10 @@
       "description": "The largest time category, and the most the next designs could save:\n\n- **a hasher thread** overlaps hashing with reads and writes: at most `min(hash, read + write + waste)`\n- **two threads** overlap source work with backup disk work: at most `min(source, backup disk)`\n\nThat's how to tell, from real runs, whether bringing threads back is worth it. The dashboard shows the same verdict over the last few seconds."
     },
     {
-      "file": "tests/end_to_end_tests.rs",
-      "line": 1798,
+      "file": "tests/linking.rs",
+      "line": 283,
       "title": "End-to-end tests",
-      "description": "New outside-in tests run the binary on temp folders:\n\n- duplicates within one backup are linked\n- large files whose content exists are linked, with the waste counted\n- touching one of two linked duplicates settles after one run (and copies with different mtimes stay unchanged)\n- sparse files stay sparse with both the in-memory and streaming paths\n- frequent flushes still give a correct backup"
+      "description": "Outside-in tests run the binary on temp folders, one file per topic in `tests/` (helpers in `tests/common/mod.rs`). This file, `linking.rs`, has most of the new ones:\n\n- duplicates within one backup are linked\n- large files whose content exists are linked, with the waste counted\n- touching one of two linked duplicates settles after one run (and copies with different mtimes stay unchanged)\n- sparse files stay sparse with both the in-memory and streaming paths\n- frequent flushes still give a correct backup"
     }
   ]
 }
