@@ -57,7 +57,7 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `md5_line.rs` - One line of an MD5 list, in `md5sum`'s format with its escapes
   - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)
 - `report/` - What a run measures and reports (ADR-006)
-  - `backup_stats/` - `BackupStats`, shared by the copy and output threads, and sampled by frontends for progress; `summary.rs` formats the summary saved with each set
+  - `backup_stats/` - `BackupStats`, shared by the copy and output threads, and sampled by frontends for progress; `summary.rs` formats the summary saved with each set; `skipped.rs` and `current_file.rs` are what the dashboard reads of them
   - `op.rs` - The operations a run's time is split into
   - `file_case.rs` - What had happened to each file since the last backup
   - `counters.rs` - Time, calls and bytes per operation, and counts per file case

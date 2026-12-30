@@ -214,7 +214,7 @@
 		},
 		{
 			"file": "crates/core/src/report/backup_stats/mod.rs",
-			"line": 30,
+			"line": 25,
 			"title": "The run's shared state",
 			"description": "`BackupStats` is shared between the copy thread and the output thread: files and bytes so far, the file being worked on, the sets found and deleted, and the counters.\n\nFrontends read it to draw progress, and at the end it becomes the summary and design report saved in `dhb-set-…-stats.txt` beside the set."
 		},

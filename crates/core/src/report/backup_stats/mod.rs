@@ -12,17 +12,12 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod current_file;
+mod skipped;
 mod summary;
 
-/// Format duration as HH:MM:SS.mmm
-pub fn format_duration(duration: Duration) -> String {
-	let total_millis = duration.as_millis();
-	let hours = total_millis / 3_600_000;
-	let minutes = (total_millis % 3_600_000) / 60_000;
-	let seconds = (total_millis % 60_000) / 1_000;
-	let millis = total_millis % 1_000;
-	format!("{:02}:{:02}:{:02}.{:03}", hours, minutes, seconds, millis)
-}
+pub use current_file::CurrentFile;
+pub use skipped::Skipped;
 
 /// What a backup run has done so far, shared between the copy and output
 /// threads (cloning shares the same numbers)
@@ -97,31 +92,6 @@ struct BackupStatsInner {
 
 	// Paths skipped because a .dhbignore matched them
 	ignored: AtomicU64,
-}
-
-/// Paths not backed up, by reason
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Skipped {
-	pub ignored: u64,
-	pub inaccessible: u64,
-	pub vanished: u64,
-}
-
-impl Skipped {
-	pub fn total(&self) -> u64 {
-		self.ignored + self.inaccessible + self.vanished
-	}
-}
-
-/// The file being backed up right now
-#[derive(Debug, Clone)]
-pub struct CurrentFile {
-	/// Relative to the source folder
-	pub path: PathBuf,
-	pub size: u64,
-	/// Source bytes read in the run when this file started, so its own
-	/// progress is the run's bytes read since
-	pub read_at_start: u64,
 }
 
 /// What the design report needs besides the counters, known once the run
@@ -551,19 +521,5 @@ mod tests {
 		assert!(contents.contains("Hardlinked:       1 files"));
 		assert!(contents.contains("Copied:           1 files"));
 		assert!(contents.contains("Total:            2 files"));
-	}
-
-	#[test]
-	fn test_format_duration() {
-		assert_eq!(format_duration(Duration::from_millis(0)), "00:00:00.000");
-		assert_eq!(format_duration(Duration::from_millis(123)), "00:00:00.123");
-		assert_eq!(
-			format_duration(Duration::from_millis(65_123)),
-			"00:01:05.123"
-		);
-		assert_eq!(
-			format_duration(Duration::from_millis(3_665_123)),
-			"01:01:05.123"
-		);
 	}
 }

@@ -236,3 +236,32 @@ impl BackupStats {
 		}
 	}
 }
+
+/// Format duration as HH:MM:SS.mmm
+fn format_duration(duration: Duration) -> String {
+	let total_millis = duration.as_millis();
+	let hours = total_millis / 3_600_000;
+	let minutes = (total_millis % 3_600_000) / 60_000;
+	let seconds = (total_millis % 60_000) / 1_000;
+	let millis = total_millis % 1_000;
+	format!("{:02}:{:02}:{:02}.{:03}", hours, minutes, seconds, millis)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn test_format_duration() {
+		assert_eq!(format_duration(Duration::from_millis(0)), "00:00:00.000");
+		assert_eq!(format_duration(Duration::from_millis(123)), "00:00:00.123");
+		assert_eq!(
+			format_duration(Duration::from_millis(65_123)),
+			"00:01:05.123"
+		);
+		assert_eq!(
+			format_duration(Duration::from_millis(3_665_123)),
+			"01:01:05.123"
+		);
+	}
+}
