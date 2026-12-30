@@ -32,7 +32,16 @@ inputs.disk-hog-backup.url = "github:timabell/disk-hog-backup/nix";
 
 ### From source
 
-With a Rust toolchain installed: `cargo install --git https://github.com/timabell/disk-hog-backup`. See the [developer docs](../dev/development.md).
+With a Rust toolchain installed: `cargo install --git https://github.com/timabell/disk-hog-backup disk-hog-backup disk-hog-backup-tui` (or just one of them). See the [developer docs](../dev/development.md).
+
+### Two commands
+
+There are two commands, which back up in exactly the same way and take the same options:
+
+- **`disk-hog-backup`** prints a plain log, a line per file, with a one-line progress display under it in a terminal. Use it from scripts, cron and timers, or if you prefer it.
+- **`disk-hog-backup-tui`** shows a [live dashboard](output.md#the-live-dashboard) of the run in the terminal, under the log. Without a terminal it prints the same plain log as `disk-hog-backup`.
+
+The release archive has both. The examples here use `disk-hog-backup`; use `disk-hog-backup-tui` for the dashboard.
 
 ### Platforms
 
@@ -51,7 +60,7 @@ disk-hog-backup --source ~/Documents --destination /media/$USER/backup-disk/back
 
 The first backup copies everything, so it takes as long as copying the whole source. Later backups only read and write what changed, and are usually much faster.
 
-It never asks questions, so it can run unattended. In a terminal it shows a live dashboard; redirect the output or pass `--no-dashboard` for a plain log instead.
+It never asks questions, so it can run unattended. To watch it with a live dashboard, run `disk-hog-backup-tui` with the same options instead. Ctrl-C stops it at once, leaving the unfinished set as a [`wip_` folder](how-it-works.md#interrupted-backups).
 
 ## What's on the backup disk
 

@@ -77,4 +77,4 @@ Read the design report at the end of the stats file: the time section and verdic
 
 ## The dashboard looks wrong or isn't shown
 
-The dashboard is only drawn when both stdout and stderr are terminals. If your terminal doesn't draw it well, use `--no-dashboard`. If the terminal is small, the dashboard shows fewer panels; make it taller to see them all.
+The dashboard is `disk-hog-backup-tui`'s, and is only drawn when both stdout and stderr are terminals; otherwise it prints the plain log. If your terminal doesn't draw it well, run `disk-hog-backup` instead, with the same options. If the terminal is small, the dashboard shows fewer panels; make it taller to see them all.

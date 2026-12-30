@@ -11,7 +11,7 @@ It starts by printing:
 
 ## The live dashboard
 
-When it runs in a terminal (stdout and stderr both terminals, and no `--no-dashboard`), the bottom of the terminal shows a dashboard that's redrawn in place, with the log scrolling above it:
+`disk-hog-backup-tui`, run in a terminal (stdout and stderr both terminals), shows a dashboard at the bottom of the terminal that's redrawn in place, with the log scrolling above it:
 
 ```
  dhb-set-20261228-091500 → /media/me/backup-disk/backups ███████████░░░░░░░░░  54.2%  ETA 00:12:40
@@ -53,11 +53,11 @@ When it runs in a terminal (stdout and stderr both terminals, and no `--no-dashb
 | Settings | the options in effect |
 | Recent files | the last few files, newest at the bottom, and the one being backed up, with how far through it is if it's large |
 
-If the terminal isn't tall enough for everything, only the Progress and Recent files panels are shown, or just Progress. It only displays: there are no keys to press, and Ctrl-C stops the backup as usual. When the backup finishes, the final dashboard is left on screen above the summary.
+If the terminal isn't tall enough for everything, only the Progress and Recent files panels are shown, or just Progress. It only displays: there are no keys to press. Ctrl-C stops the backup at once. When the backup finishes, the final dashboard is left on screen above the summary.
 
 ## The log
 
-Without a terminal (for example from cron, or when the output is redirected to a file), or with `--no-dashboard`, it prints one line per file, and in a terminal a progress line under them:
+`disk-hog-backup` prints one line per file, and in a terminal a progress line under them. So does `disk-hog-backup-tui` without a terminal, for example from cron, or when the output is redirected to a file:
 
 ```
   unchanged linked    3.9 MiB    300 µs  Pictures/2026/12/IMG_4410.jpg (from dhb-set-20261227-091500)
