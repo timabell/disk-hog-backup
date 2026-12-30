@@ -356,7 +356,7 @@ The OS holds unwritten data in memory (problem 4), so without flushing, the meas
 
 ### Stats: what a run records
 
-Only one setup is available to test on, so most of this ADR is reasoned. Runs on other people's hardware, reported in GitHub issues, are how the reasoning gets checked and the next design decided. So the stats have to record enough to place a run in the problem space and measure the cost model, and be safe and easy to share.
+Only one setup is available to test on, so most of this ADR is reasoned. Runs on other people's hardware, reported in GitHub issues, are how the reasoning gets checked and the next design decided. So the stats have to record enough to place a run in the problem space and measure the cost model, and be easy to share.
 
 - **Per-thread timings** (as now). They only cover streamed copies (problem 3), and record nothing about the environment, the workload or the settings.
 - **Design report.** Records every part of the problem space and cost model, as below, as plain numbers. The bar charts drawn next to the current timings go.
@@ -385,7 +385,7 @@ The time categories match the cost model:
 | Auto-delete | finding and deleting old sets |
 | Other | hash lookups, writing the MD5 list, terminal output |
 
-**Sharing.** The report is written to the stats file beside the set, as now, plus a section that's safe to paste into a GitHub issue: no file paths, and no host name (the stats file records the host now, which can identify a person). The README and an issue template for performance reports would ask for that section.
+**Sharing.** The report is written to the stats file beside the set, as now, plus a section to paste into a GitHub issue, with no file paths and no host name (the stats file records the host now, which can identify a person). The README would ask for that section.
 
 **Interaction with Concurrency.** With **One thread** the time categories add up to the run time. With more threads, each thread's time has to be split into busy and waiting, and the report gets harder to read.
 

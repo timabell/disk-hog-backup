@@ -38,7 +38,7 @@ fn test_backup_stats_functionality() -> io::Result<()> {
 	// The design report comes last, and depends on the machine and timings;
 	// check its deterministic parts separately
 	let (summary, design_report) = stats_content
-		.split_once("Design Report (safe to share: no paths or host name)\n")
+		.split_once("Design Report (no paths or host name)\n")
 		.expect("Stats should end with the design report");
 	for section in [
 		"Environment:",

@@ -106,7 +106,7 @@ The copy never waits for the terminal except when the output can't keep up at al
 
 ### The design report
 
-The last section, also printed at the end of each run, says where the run's time went and what's limiting the speed. It holds no file paths and no host name, so it's safe to share.
+The last section, also printed at the end of each run, says where the run's time went and what's limiting the speed. It holds no file paths and no host name.
 
 - **Environment:** OS, CPU, memory, and how each disk is put together (filesystem, encryption, LVM, RAID, USB, rotational or not).
 - **Settings:** the options in effect.
@@ -117,4 +117,4 @@ The last section, also printed at the end of each run, says where the run's time
 - **Waste:** bytes written and then replaced by a link.
 - **Verdict:** the largest category, and how much running some of the work in parallel could save at most.
 
-Reports from different machines and disks are how the tool gets tuned. If yours is unusual (anything other than an SSD backing up to a USB hard disk especially), please share it with the [performance report template](https://github.com/timabell/disk-hog-backup/issues/new?template=performance-report.md).
+Reports from different machines and disks are how the tool gets tuned. If yours is unusual (anything other than an SSD backing up to a USB hard disk especially), please consider sharing it in [an issue](https://github.com/timabell/disk-hog-backup/issues).

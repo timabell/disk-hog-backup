@@ -63,7 +63,7 @@ The [user guide](doc/user/README.md) covers:
 
 # Performance reports
 
-Each run's stats file (`dhb-set-…-stats.txt`, beside the set) ends with a design report of where the time went. It holds no paths or host name, so it's safe to share. Reports from different hardware are how the tool gets tuned ([ADR-006](doc/adr/0006-copy-pipeline-design.md)), so please share one using the [performance report template](https://github.com/timabell/disk-hog-backup/issues/new?template=performance-report.md), especially from a setup unlike an SSD backing up to a USB hard disk. See [The design report](doc/user/output.md#the-design-report).
+Each run's stats file (`dhb-set-…-stats.txt`, beside the set) ends with a design report of where the time went. It holds no paths or host name. Reports from different hardware are how the tool gets tuned ([ADR-006](doc/adr/0006-copy-pipeline-design.md)), so if you're happy to, please share one in [an issue](https://github.com/timabell/disk-hog-backup/issues), especially from a setup unlike an SSD backing up to a USB hard disk. See [The design report](doc/user/output.md#the-design-report).
 
 # Inspiration
 

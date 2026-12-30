@@ -1,6 +1,5 @@
 //! The design report (ADR-006, Stats): environment, settings, workload, time,
-//! calls, rates, waste and a verdict, as plain numbers. Safe to paste into a
-//! GitHub issue: no file paths and no host name.
+//! calls, rates, waste and a verdict, as plain numbers, with no file paths and no host name.
 
 use std::time::Duration;
 
@@ -9,7 +8,7 @@ use bytesize::ByteSize;
 use super::counters::{FileCase, Op, Snapshot};
 use super::environment::Environment;
 
-pub const HEADING: &str = "Design Report (safe to share: no paths or host name)";
+pub const HEADING: &str = "Design Report (no paths or host name)";
 
 /// Everything the report needs besides the counters
 pub struct ReportContext<'a> {

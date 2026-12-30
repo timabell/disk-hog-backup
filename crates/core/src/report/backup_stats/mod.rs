@@ -340,7 +340,7 @@ impl BackupStats {
 		}
 	}
 
-	/// The design report, safe to share. Empty until the inputs are set.
+	/// The design report. Empty until the inputs are set.
 	pub fn design_report(&self) -> Vec<String> {
 		let Ok(inputs) = self.inner.report_inputs.lock() else {
 			return vec![];
