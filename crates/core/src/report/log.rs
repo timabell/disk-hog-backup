@@ -16,6 +16,12 @@ use crate::report::backup_stats::BackupStats;
 /// An event as lines of the log
 pub fn format_event(event: &Event) -> Vec<String> {
 	match event {
+		Event::Program => vec![
+			format!("disk-hog-backup v{}", env!("CARGO_PKG_VERSION")),
+			format!("License: {}", env!("CARGO_PKG_LICENSE")),
+			env!("CARGO_PKG_REPOSITORY").to_string(),
+			String::new(),
+		],
 		Event::DiskSpaceBefore(space) => vec![
 			"Target disk space before backup:".to_string(),
 			format!("  Total:     {}", ByteSize(space.total)),

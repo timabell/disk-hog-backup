@@ -234,6 +234,10 @@ fn test_each_run_saves_its_log_beside_the_set() -> io::Result<()> {
 	);
 	let log = fs::read_to_string(&log_path)?;
 	assert!(
+		log.starts_with(&format!("disk-hog-backup v{}\n", env!("CARGO_PKG_VERSION"))),
+		"The log should start with the version, got:\n{log}"
+	);
+	assert!(
 		log.contains("  new       copied       12 B"),
 		"The log should have the file's line, got:\n{log}"
 	);

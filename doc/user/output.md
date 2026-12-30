@@ -4,7 +4,7 @@
 
 It starts by printing:
 
-- the version;
+- the version, licence and home page, which also start the [log file](#the-log-file);
 - the backup disk's size and free space;
 - the existing backup sets it can link to, newest first, or that there are none and everything will be copied;
 - the size of the source, from adding it up first (skipped with `--no-size-check`, which also means no percentage or ETA).

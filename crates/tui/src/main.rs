@@ -7,7 +7,7 @@ mod meminfo;
 use clap::Parser;
 use disk_hog_backup::args::BackupArgs;
 use disk_hog_backup::plain::PlainFrontend;
-use disk_hog_backup::run::{print_banner, run};
+use disk_hog_backup::run::run;
 use disk_hog_backup_core::events::Frontend;
 use std::time::Duration;
 
@@ -29,7 +29,6 @@ struct Args {
 }
 
 fn main() {
-	print_banner(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
 	let args = Args::parse();
 	let window = Duration::from_secs_f64(args.dashboard_window.max(0.2));
 	let frontend: Box<dyn Frontend> = match Dashboard::on_stderr(window) {

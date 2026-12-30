@@ -220,6 +220,7 @@ fn run(
 	});
 	let output = Output::start(frontend, stats.clone());
 	let log = output.log();
+	log.send(Event::Program);
 	log.send(Event::DiskSpaceBefore(initial_disk_space));
 	log.send(Event::ExistingSets(existing_sets.sets().to_vec()));
 	match disk_identity {

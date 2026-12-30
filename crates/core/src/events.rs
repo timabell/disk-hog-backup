@@ -54,6 +54,9 @@ pub struct FileRecord {
 /// Something that happened during a run, in order
 #[derive(Debug, Clone)]
 pub enum Event {
+	/// The program's name, version, licence and home, first, so the log
+	/// says what made it
+	Program,
 	/// The backup disk's space before anything is written
 	DiskSpaceBefore(DiskSpace),
 	/// The complete sets that files can be linked to, newest first

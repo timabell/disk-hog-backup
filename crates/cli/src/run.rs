@@ -7,14 +7,6 @@ use disk_hog_backup_core::events::Frontend;
 use crate::args::BackupArgs;
 use disk_hog_backup_core::report::log::format_warnings;
 
-/// The program's name, version, licence and home, before anything else
-pub fn print_banner(name: &str, version: &str) {
-	println!("{} v{}", name, version);
-	println!("License: {}", env!("CARGO_PKG_LICENSE"));
-	println!("{}", env!("CARGO_PKG_REPOSITORY"));
-	println!();
-}
-
 /// Back up as `args` say, showing it with `frontend`, then show how it went:
 /// the summary or the error, with every warning repeated at the end, and
 /// where the log is.

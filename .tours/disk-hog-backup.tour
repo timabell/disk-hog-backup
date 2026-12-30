@@ -24,7 +24,7 @@
 			"file": "crates/cli/src/main.rs",
 			"line": 17,
 			"title": "Where a run starts",
-			"description": "The plain command's `main` is three lines:\n\n1. print the name, version and licence;\n2. parse the options;\n3. run the backup with the `PlainFrontend`, and exit with the status `run` returns.\n\nThe TUI's `main` is the same, with a dashboard instead of the plain frontend."
+			"description": "The plain command's `main` is two lines:\n\n1. parse the options;\n2. run the backup with the `PlainFrontend`, and exit with the status `run` returns.\n\nThe TUI's `main` is the same, with a dashboard instead of the plain frontend. Even the program's name and version are printed by the engine, as the first event, so they start the log file too."
 		},
 		{
 			"file": "crates/cli/src/args.rs",
@@ -34,7 +34,7 @@
 		},
 		{
 			"file": "crates/cli/src/run.rs",
-			"line": 22,
+			"line": 14,
 			"title": "Running a backup, from the command line",
 			"description": "This is the whole contract between a frontend and the engine:\n\n```rust\nbackup(source, destination, &options, frontend)\n    -> Result<BackupResult, BackupError>\n```\n\nThe command-line frontends then print the summary or the error, every warning from the run again so none are lost in the scrollback, and where the log is. They turn the outcome into an exit status: **0** for done, **1** for failed."
 		},
@@ -64,7 +64,7 @@
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 255,
+			"line": 256,
 			"title": "Finishing a set safely",
 			"description": "The order here matters.\n\nEverything is flushed to the disk *before* the rename, so a set that has its final name is known to be on the disk in full. Then the rename is flushed too.\n\nOn Linux the flush is `syncfs`, for just the backup disk. macOS has no `syncfs`, so it uses `sync`. Windows only lets an administrator flush a whole volume, so it's left to the system there, and the guide tells Windows users to eject the disk before unplugging it."
 		},
@@ -72,17 +72,17 @@
 			"file": "crates/core/src/events.rs",
 			"line": 56,
 			"title": "What the engine reports",
-			"description": "The engine never prints. Instead it reports what happens as `Event`s: the disk's space, the sets found, each file backed up, warnings, and each step of finishing the set.\n\nEach frontend decides how to show them. The plain command prints a line per event, and the dashboard scrolls them above its panels.\n\nThe output thread also keeps every `Warning` in the stats, so the run can repeat them all at the end."
+			"description": "The engine never prints. Instead it reports what happens as `Event`s: the program's version, the disk's space, the sets found, each file backed up, warnings, and each step of finishing the set.\n\nEach frontend decides how to show them. The plain command prints a line per event, and the dashboard scrolls them above its panels.\n\nThe output thread also keeps every `Warning` in the stats, so the run can repeat them all at the end."
 		},
 		{
 			"file": "crates/core/src/events.rs",
-			"line": 128,
+			"line": 131,
 			"title": "A frontend",
 			"description": "Anything that implements these four methods can show a backup:\n\n- `events`: here's what happened, in order;\n- `redraw`: time to update the progress (every 200 ms);\n- `finish`: the run is over; leave the screen tidy;\n- `describe`: how you show the run, recorded in the design report's settings.\n\nProgress isn't sent as events. Frontends read it from the shared `BackupStats` whenever they redraw, so a slow frontend never has to catch up on stale progress."
 		},
 		{
 			"file": "crates/core/src/events.rs",
-			"line": 199,
+			"line": 202,
 			"title": "The output thread",
 			"description": "Showing the run happens on a thread of its own, so a slow terminal doesn't slow the copy.\n\nEvents go through a **bounded** channel. If the frontend falls 4096 events behind, the copy waits rather than dropping any, so the log is always complete.\n\nThe loop waits for events until the next redraw is due, hands over whatever arrived as one batch, and redraws on time either way."
 		},
@@ -220,7 +220,7 @@
 		},
 		{
 			"file": "crates/core/src/report/log.rs",
-			"line": 113,
+			"line": 119,
 			"title": "The log file",
 			"description": "Every run writes its log beside its set, as `dhb-set-….log`: every event as the lines the plain command prints, then the summary or the error, and every warning again.\n\nThe lines come from `format_event` above, which both the plain command and the dashboard's scrolling log use, so all three say the same thing.\n\nIt's named `wip_dhb-set-….log` until the set is complete, so an unfinished backup's log sits beside its unfinished folder. A failure writing it doesn't stop the backup: the first error is kept, and reported as a warning at the end. Auto-delete keeps it when it deletes the set, like the stats file, as a record of what the set held."
 		},
@@ -232,7 +232,7 @@
 		},
 		{
 			"file": "crates/tui/src/main.rs",
-			"line": 35,
+			"line": 34,
 			"title": "Frontend 2: the dashboard, or not",
 			"description": "`disk-hog-backup-tui` draws the dashboard only when stdout and stderr are both terminals.\n\nWhen they aren't (for example when it runs from cron or with its output redirected), it falls back to the plain lines. That way a dashboard can never end up in a log file."
 		},
