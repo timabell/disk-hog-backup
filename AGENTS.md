@@ -10,7 +10,7 @@ cargo test               # Run all tests
 cargo test <test_name>   # Run a single test
 ./lint.sh                # Run all linting (fmt, clippy, license check, yamllint)
 cargo run --bin disk-hog-backup -- --source <dir> --destination <dir>      # Run the plain CLI
-cargo run --bin disk-hog-backup-tui -- --source <dir> --destination <dir>  # Run the TUI
+cargo run -- --source <dir> --destination <dir>                          # Run the TUI (the default)
 ```
 
 ## Architecture Overview

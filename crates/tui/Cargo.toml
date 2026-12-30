@@ -6,6 +6,8 @@ license.workspace = true
 repository.workspace = true
 description = "disk-hog-backup with a live dashboard in the terminal"
 publish = false
+# What a bare `cargo run` in the workspace runs
+default-run = "disk-hog-backup-tui"
 
 [dependencies]
 disk-hog-backup-core.workspace = true
