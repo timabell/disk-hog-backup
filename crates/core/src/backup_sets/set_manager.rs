@@ -28,7 +28,7 @@ pub fn calculate_deletion_weight(time_span_days: f64, exponent: f64) -> f64 {
 /// Errors if the weights can't pick between deletable sets, which can't
 /// happen with sets dated by their unique names.
 /// Preserves all backup sets in `exclude_from_deletion` (typically the current
-/// in-progress backup and the previous backup used for hard-linking).
+/// in-progress backup and the most recent complete one).
 ///
 /// See doc/adr/0004-automatic-space-management-and-testing-strategy.md
 pub fn select_set_to_delete<R: rand::Rng>(
@@ -37,7 +37,7 @@ pub fn select_set_to_delete<R: rand::Rng>(
 	exponent: f64,
 	exclude_from_deletion: &[&Path],
 ) -> io::Result<Option<BackupSetInfo>> {
-	// Must preserve at least 1 set for hard-linking
+	// Always keep at least one complete set
 	if sets.len() <= 1 {
 		return Ok(None);
 	}
