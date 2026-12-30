@@ -15,6 +15,7 @@ use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 mod render;
+mod units;
 
 pub use render::{View, render};
 

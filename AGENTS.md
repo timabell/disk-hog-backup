@@ -70,7 +70,7 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `identity.rs` - Which physical disk a path is on (device, UUID, label)
   - `mount.rs` - Finding the mounted disk a path is on
 
-In the cli, `dashboard/` is the ratatui inline dashboard: `mod.rs` samples the counters into a `View`, `render.rs` draws it (a pure function, tested with made-up numbers); `meminfo.rs` is data not yet written to disk (Linux).
+In the cli, `dashboard/` is the ratatui inline dashboard: `mod.rs` samples the counters into a `View`, `render.rs` draws it (a pure function, tested with made-up numbers); `units.rs` is its numbers as text; `meminfo.rs` is data not yet written to disk (Linux).
 
 ### Threading Model
 

@@ -10,6 +10,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use super::units::{format_hms, mb, mb_per_sec, progress_bar, rate, thousands};
 use disk_hog_backup_core::events::FileRecord;
 use disk_hog_backup_core::report::backup_stats::{CurrentFile, Skipped};
 use disk_hog_backup_core::report::counters::{OpTotals, Snapshot};
@@ -478,51 +479,6 @@ fn recent_lines(view: &View) -> Vec<Line<'static>> {
 	lines.into_iter().skip(skip).collect()
 }
 
-fn progress_bar(fraction: f64, width: usize) -> String {
-	let filled = ((fraction.clamp(0.0, 1.0) * width as f64).round() as usize).min(width);
-	format!("{}{}", "█".repeat(filled), "░".repeat(width - filled))
-}
-
-fn rate(amount: u64, elapsed: Duration) -> Option<f64> {
-	(!elapsed.is_zero()).then_some(amount as f64 / elapsed.as_secs_f64())
-}
-
-fn mb(rate: Option<f64>) -> String {
-	match rate {
-		Some(rate) => format!("{:.0}", rate / 1_000_000.0),
-		None => "-".to_string(),
-	}
-}
-
-fn mb_per_sec(rate: Option<f64>) -> String {
-	match rate {
-		Some(_) => format!("{} MB/s", mb(rate)),
-		None => "-".to_string(),
-	}
-}
-
-fn thousands(n: u64) -> String {
-	let digits = n.to_string();
-	let mut out = String::new();
-	for (i, c) in digits.chars().enumerate() {
-		if i > 0 && (digits.len() - i) % 3 == 0 {
-			out.push(',');
-		}
-		out.push(c);
-	}
-	out
-}
-
-fn format_hms(duration: Duration) -> String {
-	let secs = duration.as_secs();
-	format!(
-		"{:02}:{:02}:{:02}",
-		secs / 3600,
-		(secs % 3600) / 60,
-		secs % 60
-	)
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -715,13 +671,5 @@ mod tests {
 			&["sets 0 (first backup)", "deleted this run: none"],
 		);
 		assert!(!screen.contains("unwritten"), "{screen}");
-	}
-
-	#[test]
-	fn thousands_separators() {
-		assert_eq!(thousands(0), "0");
-		assert_eq!(thousands(999), "999");
-		assert_eq!(thousands(1_000), "1,000");
-		assert_eq!(thousands(1_234_567), "1,234,567");
 	}
 }

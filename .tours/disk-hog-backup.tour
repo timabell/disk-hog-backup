@@ -40,7 +40,7 @@
 		},
 		{
 			"file": "crates/cli/src/dashboard/mod.rs",
-			"line": 145,
+			"line": 146,
 			"title": "Ctrl-C",
 			"description": "There's no Ctrl-C handler. Ctrl-C stops the program at once, as it would any other, leaving the unfinished set as a `wip_` folder that later backups ignore.\n\nThe one thing that needed care is the cursor: ratatui hides it on every redraw unless it's given a position, so stopping part way would leave the terminal without one. The dashboard puts it on its own last line each time instead."
 		},
@@ -232,7 +232,7 @@
 		},
 		{
 			"file": "crates/cli/src/dashboard/render.rs",
-			"line": 89,
+			"line": 90,
 			"title": "Frontend 2: the dashboard",
 			"description": "The dashboard is drawn **inline**, as a fixed-height area at the bottom of the terminal. The log scrolls above it into the normal scrollback, so nothing is lost when the run ends.\n\nDrawing is a pure function of a `View`, a plain struct of numbers sampled from the counters. That means the layout can be tested with made-up figures, without a terminal or a backup ([ADR-007](doc/adr/0007-live-dashboard.md))."
 		},
