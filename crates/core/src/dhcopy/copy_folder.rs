@@ -190,17 +190,32 @@ fn process_directory_recursive(
 				Err(e) => return Err(e),
 			};
 
-			counters.time(Op::DstMeta, || {
+			let made = counters.time(Op::DstMeta, || {
 				#[cfg(unix)]
 				return symlink(&target, &entry_dest_path);
 
+				// Whether the link is to a folder, followed from where the
+				// link is (a relative target is relative to that)
 				#[cfg(windows)]
-				if target.is_dir() {
+				if entry_path.is_dir() {
 					symlink_dir(&target, &entry_dest_path)
 				} else {
 					symlink_file(&target, &entry_dest_path)
 				}
-			})?;
+			});
+			match made {
+				Ok(()) => {}
+				// ERROR_PRIVILEGE_NOT_HELD: Windows only lets administrators,
+				// or anyone in Developer Mode, make symlinks
+				#[cfg(windows)]
+				Err(e) if e.raw_os_error() == Some(1314) => {
+					context.log.warning(format!(
+						"Symlink not backed up, as Windows needs Developer Mode or an administrator to make one: {}",
+						entry_path.display()
+					));
+				}
+				Err(e) => return Err(e),
+			}
 		} else if file_type.is_dir() {
 			// Create the directory in the destination
 			counters.time(Op::DstMeta, || fs::create_dir_all(&entry_dest_path))?;
