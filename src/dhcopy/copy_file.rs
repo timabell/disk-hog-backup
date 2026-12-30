@@ -183,6 +183,22 @@ struct LinkTarget<'a> {
 	description: String,
 	/// The copy's metadata, if already looked up
 	metadata: Option<&'a fs::Metadata>,
+	/// When to link only if the copy's mtime and permissions already match
+	/// the source
+	needs_same_metadata: SameMetadata,
+}
+
+/// A copy at another path may belong to a file that's still in the source,
+/// and the two share metadata once linked. Changing it for this file would
+/// make that one look changed next time, and then this one, and so on. So
+/// such a copy is only linked to if its metadata already matches.
+enum SameMetadata {
+	NotNeeded,
+	/// A duplicate within this run: the other file is in the source
+	Needed,
+	/// Needed if the source still has a file at this path (copied rather
+	/// than moved)
+	IfSourceHas(PathBuf),
 }
 
 /// How a file ended up in the new set
@@ -269,7 +285,7 @@ pub fn copy_file(
 				started,
 				size: file_size,
 				hash,
-				compared_with: None,
+				detail: None,
 			},
 		);
 		return Ok(());
@@ -317,15 +333,38 @@ pub fn copy_file(
 		existing_file.as_ref(),
 		&context.existing_sets,
 		&context.this_run,
-		current_backup_set,
+		Roots {
+			source: source_root(src_path, rel_path),
+			backup_set: current_backup_set,
+		},
 	);
 	let compared_with = existing_file
 		.as_ref()
 		.filter(|(prev, _)| prev.md5 != hash)
-		.map(|(prev, _)| prev.set_name());
+		.map(|(prev, _)| format!("changed since {}", prev.set_name()));
 
 	let mut placed = Placed::Copied;
+	let mut differs_from = None;
 	for target in targets {
+		let counters = context.stats.counters();
+		let needs_same_metadata = match &target.needs_same_metadata {
+			SameMetadata::NotNeeded => false,
+			SameMetadata::Needed => true,
+			SameMetadata::IfSourceHas(path) => counters
+				.time(Op::SrcMeta, || fs::symlink_metadata(path))
+				.is_ok(),
+		};
+		if needs_same_metadata {
+			match counters.time(Op::DstMeta, || fs::metadata(&target.path)) {
+				Ok(metadata) if same_metadata(src_metadata, &metadata) => {}
+				Ok(_) => {
+					differs_from.get_or_insert(target.description);
+					continue;
+				}
+				Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+				Err(e) => return Err(e),
+			}
+		}
 		match try_link(&target.path, dst_path, written.is_some(), &context.stats)? {
 			LinkAttempt::Linked => {
 				if let Some(written) = written {
@@ -361,10 +400,33 @@ pub fn copy_file(
 			started,
 			size: file_size,
 			hash,
-			compared_with,
+			detail: differs_from
+				.map(|from| format!("{from}, but its modification time or permissions differ"))
+				.or(compared_with),
 		},
 	);
 	Ok(())
+}
+
+/// The folders being backed up and backed up into
+struct Roots<'a> {
+	source: &'a Path,
+	/// The new set
+	backup_set: &'a Path,
+}
+
+/// The folder being backed up, from a file in it and its relative path
+fn source_root<'a>(src_path: &'a Path, rel_path: &Path) -> &'a Path {
+	src_path
+		.ancestors()
+		.nth(rel_path.components().count())
+		.unwrap_or(src_path)
+}
+
+/// Whether linking to a copy with `copy` metadata would leave this file's
+/// mtime and permissions as they are in the source
+fn same_metadata(src: &fs::Metadata, copy: &fs::Metadata) -> bool {
+	files_match_by_mtime(src, copy) && src.permissions() == copy.permissions()
 }
 
 /// The file case for content `hash` at `rel_path`, and the existing copies it
@@ -376,7 +438,7 @@ fn link_targets<'a>(
 	looked_up: Option<&'a (ExistingSetFile<'a>, fs::Metadata)>,
 	existing_sets: &ExistingSets,
 	this_run: &HashMap<[u8; 16], PathBuf>,
-	current_backup_set: &Path,
+	roots: Roots,
 ) -> (FileCase, Vec<LinkTarget<'a>>) {
 	let mut targets = vec![];
 	let mut case = None;
@@ -402,6 +464,7 @@ fn link_targets<'a>(
 			path,
 			description: format!("from {}", version.set_name()),
 			metadata,
+			needs_same_metadata: SameMetadata::NotNeeded,
 		});
 	}
 
@@ -418,6 +481,7 @@ fn link_targets<'a>(
 				found.rel_path.display()
 			),
 			metadata: None,
+			needs_same_metadata: SameMetadata::IfSourceHas(roots.source.join(found.rel_path)),
 		});
 	}
 
@@ -425,9 +489,10 @@ fn link_targets<'a>(
 	if let Some(earlier) = this_run.get(&hash) {
 		case.get_or_insert(FileCase::Duplicate);
 		targets.push(LinkTarget {
-			path: current_backup_set.join(earlier),
+			path: roots.backup_set.join(earlier),
 			description: format!("same content as {} in this backup", earlier.display()),
 			metadata: None,
+			needs_same_metadata: SameMetadata::Needed,
 		});
 	}
 
@@ -447,8 +512,8 @@ struct FinishedFile<'a> {
 	started: Instant,
 	size: u64,
 	hash: [u8; 16],
-	/// The set holding different earlier content at the same path
-	compared_with: Option<String>,
+	/// Why a copy was made, if there's more to say than that it's new
+	detail: Option<String>,
 }
 
 fn finish_file(context: &mut BackupContext, case: FileCase, placed: &Placed, file: FinishedFile) {
@@ -474,12 +539,7 @@ fn finish_file(context: &mut BackupContext, case: FileCase, placed: &Placed, fil
 			Outcome::Copied,
 			"existing copy has too many hardlinks".to_string(),
 		),
-		Placed::Copied => (
-			Outcome::Copied,
-			file.compared_with
-				.map(|set| format!("changed since {set}"))
-				.unwrap_or_default(),
-		),
+		Placed::Copied => (Outcome::Copied, file.detail.unwrap_or_default()),
 	};
 	context.log.file(FileRecord {
 		path: file.rel_path.to_path_buf(),
