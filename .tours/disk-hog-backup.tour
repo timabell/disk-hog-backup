@@ -52,19 +52,19 @@
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 128,
+			"line": 64,
 			"title": "One backup run",
 			"description": "`backup` is the engine's front door.\n\nThe most important rule is in its doc comment. A new set is made under a `wip_` name and only renamed to `dhb-set-…` once it's complete. Everything else (hardlinking, auto-delete, the user) only trusts `dhb-set-` folders, so a backup that's killed, runs out of space or has its disk unplugged can never be mistaken for a good one."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 166,
+			"line": 102,
 			"title": "The steps of a run",
 			"description": "In order:\n\n1. Create the destination and check its free space.\n2. **Load every existing set's MD5 list.** This index is how files are found to link to.\n3. Name the new set from the current time (UTC).\n4. Detect the environment (OS, CPU, the disks' storage stack) for the design report.\n5. Start the output thread, which hands events to the frontend.\n6. Create the `wip_` folder and copy the source into it.\n7. Save the MD5 list, flush everything to disk, rename `wip_dhb-set-…` to `dhb-set-…`, flush again.\n8. Save the stats file beside the set.\n9. Finish the log with the summary and the warnings, and give it the set's name too.\n\nThe log is created before the output thread starts as `wip_dhb-set-….log`, and every event goes to it as well as to the frontend."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 262,
+			"line": 198,
 			"title": "Finishing a set safely",
 			"description": "The order here matters.\n\nEverything is flushed to the disk *before* the rename, so a set that has its final name is known to be on the disk in full. Then the rename is flushed too.\n\nOn Linux the flush is `syncfs`, for just the backup disk. macOS has no `syncfs`, so it uses `sync`. Windows only lets an administrator flush a whole volume, so it's left to the system there, and the guide tells Windows users to eject the disk before unplugging it."
 		},

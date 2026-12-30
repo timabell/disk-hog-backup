@@ -1,7 +1,7 @@
 //! The command-line options every frontend shares
 
 use bytesize::ByteSize;
-use disk_hog_backup_core::backup::BackupOptions;
+use disk_hog_backup_core::options::BackupOptions;
 
 /// What to back up, where, and how
 #[derive(clap::Args, Debug)]

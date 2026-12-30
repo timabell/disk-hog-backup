@@ -10,6 +10,7 @@ pub mod error;
 pub mod events;
 pub mod file;
 pub mod frontend;
+pub mod options;
 pub mod output;
 pub mod report;
 pub mod source;

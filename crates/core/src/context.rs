@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::backup::BackupOptions;
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::md5_store::Md5Store;
+use crate::options::BackupOptions;
 use crate::output::Log;
 use crate::report::backup_stats::BackupStats;
 
