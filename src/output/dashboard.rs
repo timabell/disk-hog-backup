@@ -19,7 +19,7 @@ use ratatui::{Frame, Terminal, TerminalOptions, Viewport};
 
 use super::plain::format_record;
 use super::{Display, FileRecord, LogRecord};
-use crate::backup_sets::backup_stats::{BackupStats, CurrentFile, Skipped};
+use crate::report::backup_stats::{BackupStats, CurrentFile, Skipped};
 use crate::report::counters::{FileCase, Op, OpTotals, Snapshot};
 use crate::report::design_report::{format_per_call, time_categories, verdict};
 

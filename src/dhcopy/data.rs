@@ -7,9 +7,9 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::Instant;
 
-use crate::backup_sets::backup_stats::BackupStats;
 use crate::dhcopy::copy_folder::CopyConfig;
 use crate::dhcopy::flush::Flusher;
+use crate::report::backup_stats::BackupStats;
 use crate::report::counters::{Counters, Op};
 
 /// Read size for files over the memory limit

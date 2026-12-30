@@ -7,7 +7,7 @@ use std::time::Duration;
 use bytesize::ByteSize;
 
 use super::{Display, LogRecord};
-use crate::backup_sets::backup_stats::BackupStats;
+use crate::report::backup_stats::{BackupStats, format_duration};
 
 pub struct PlainDisplay {
 	out: BufWriter<Stderr>,
@@ -55,7 +55,12 @@ impl Display for PlainDisplay {
 			let width = ratatui::crossterm::terminal::size()
 				.map(|(columns, _)| columns as usize)
 				.unwrap_or(80);
-			let line = self.stats.progress_line();
+			let line = format_progress(
+				self.stats.totals().0,
+				self.stats.bytes_processed(),
+				self.stats.elapsed(),
+				self.stats.live_available(),
+			);
 			let line = truncate(&line, width.saturating_sub(1));
 			let _ = write!(self.out, "{}", line);
 			self.progress_shown = true;
@@ -116,19 +121,190 @@ fn truncate(line: &str, width: usize) -> &str {
 	}
 }
 
+/// The one-line progress display: bytes done of the total, rate, times
+/// and, if known, free space on the backup disk
+pub fn format_progress(
+	total_bytes: u64,
+	processed: u64,
+	elapsed: Duration,
+	available: Option<u64>,
+) -> String {
+	let free_str = available
+		.map(|bytes| format!(" | Free: {}", ByteSize(bytes)))
+		.unwrap_or_default();
+	let processed_gb = processed as f64 / 1_000_000_000.0;
+	let total_gb = total_bytes as f64 / 1_000_000_000.0;
+	let elapsed_str = format_duration(elapsed);
+
+	// bytes per second
+	let rate = processed as f64 / elapsed.as_secs_f64();
+
+	if total_bytes > 0 && processed > 0 {
+		let percentage = (processed as f64 / total_bytes as f64) * 100.0;
+		let rate_str = format_rate(rate);
+
+		// Calculate remaining time and ETA
+		let remaining_bytes = total_bytes.saturating_sub(processed);
+		let remaining_secs = remaining_bytes as f64 / rate;
+		let remaining = Duration::from_secs_f64(remaining_secs);
+		let remaining_str = format_duration(remaining);
+
+		// Calculate ETA timestamp in local time
+		let eta_timestamp = chrono::Local::now() + chrono::Duration::from_std(remaining).unwrap();
+		let eta_str = eta_timestamp.format("%H:%M:%S").to_string();
+
+		format!(
+			"Progress: {:.2}GB of {:.2}GB ({:.1}%) @ {} | Time: elapsed {}, remaining {}, ETA {}{}",
+			processed_gb,
+			total_gb,
+			percentage,
+			rate_str,
+			elapsed_str,
+			remaining_str,
+			eta_str,
+			free_str
+		)
+	} else if total_bytes > 0 {
+		let percentage = (processed as f64 / total_bytes as f64) * 100.0;
+		format!(
+			"Progress: {:.2}GB of {:.2}GB ({:.1}%) | Time: {}{}",
+			processed_gb, total_gb, percentage, elapsed_str, free_str
+		)
+	} else if processed > 0 {
+		// Total unknown (--no-size-check), so no percentage or ETA
+		format!(
+			"Progress: {:.2}GB processed @ {} | Time: elapsed {}{}",
+			processed_gb,
+			format_rate(rate),
+			elapsed_str,
+			free_str
+		)
+	} else {
+		format!(
+			"Progress: {:.2}GB processed - {}{}",
+			processed_gb, elapsed_str, free_str
+		)
+	}
+}
+
+fn format_rate(bytes_per_sec: f64) -> String {
+	if bytes_per_sec >= 1_000_000_000.0 {
+		format!("{:.2}GB/s", bytes_per_sec / 1_000_000_000.0)
+	} else if bytes_per_sec >= 1_000_000.0 {
+		format!("{:.2}MB/s", bytes_per_sec / 1_000_000.0)
+	} else if bytes_per_sec >= 1_000.0 {
+		format!("{:.2}KB/s", bytes_per_sec / 1_000.0)
+	} else {
+		format!("{:.0}B/s", bytes_per_sec)
+	}
+}
+
 #[cfg(test)]
 mod tests {
+	use super::*;
+	use crate::output::{FileRecord, Outcome};
+	use crate::report::counters::FileCase;
+	use std::path::PathBuf;
+
+	#[test]
+	fn test_format_progress_display_with_rate_and_eta() {
+		// Full progress display: has total, has processed
+		let total_bytes: u64 = 1_000_000_000; // 1 GB
+		let processed: u64 = 500_000_000; // 500 MB
+		let elapsed = Duration::from_secs(2);
+
+		let result = format_progress(total_bytes, processed, elapsed, None);
+		// Rate: 500MB / 2s = 250MB/s
+		// Remaining: 500MB at 250MB/s = 2s
+		// ETA will be current time + 2s (we can't test exact time, just format)
+		assert!(result.starts_with("Progress: 0.50GB of 1.00GB (50.0%) @ 250.00MB/s | Time: elapsed 00:00:02.000, remaining 00:00:02.000, ETA "));
+	}
+
+	#[test]
+	fn test_format_progress_display_no_processed_yet() {
+		// Has total but no processed data yet
+		let total_bytes: u64 = 1_000_000_000; // 1 GB
+		let processed: u64 = 0;
+		let elapsed = Duration::from_secs(1);
+
+		let result = format_progress(total_bytes, processed, elapsed, None);
+		assert_eq!(
+			result,
+			"Progress: 0.00GB of 1.00GB (0.0%) | Time: 00:00:01.000"
+		);
+	}
+
+	#[test]
+	fn test_format_progress_display_no_total() {
+		// No total size known, just show processed
+		let total_bytes: u64 = 0;
+		let processed: u64 = 500_000_000; // 500 MB
+		let elapsed = Duration::from_secs(1);
+
+		let result = format_progress(total_bytes, processed, elapsed, None);
+		assert_eq!(
+			result,
+			"Progress: 0.50GB processed @ 500.00MB/s | Time: elapsed 00:00:01.000"
+		);
+	}
+
+	#[test]
+	fn test_format_progress_display_no_total_nothing_processed() {
+		let result = format_progress(0, 0, Duration::from_secs(1), None);
+		assert_eq!(result, "Progress: 0.00GB processed - 00:00:01.000");
+	}
+
+	#[test]
+	fn test_format_progress_display_with_free_space() {
+		let total_bytes: u64 = 1_000_000_000; // 1 GB
+		let processed: u64 = 0;
+		let elapsed = Duration::from_secs(1);
+		let available = Some(2 * 1024 * 1024 * 1024); // 2 GiB
+
+		let result = format_progress(total_bytes, processed, elapsed, available);
+		assert_eq!(
+			result,
+			"Progress: 0.00GB of 1.00GB (0.0%) | Time: 00:00:01.000 | Free: 2.0 GiB"
+		);
+	}
+
+	#[test]
+	fn test_format_progress_display_with_rate_and_free_space() {
+		let total_bytes: u64 = 1_000_000_000; // 1 GB
+		let processed: u64 = 500_000_000; // 500 MB
+		let elapsed = Duration::from_secs(2);
+		let available = Some(1024 * 1024); // 1 MiB
+
+		let result = format_progress(total_bytes, processed, elapsed, available);
+		assert!(result.starts_with("Progress: 0.50GB of 1.00GB (50.0%) @ 250.00MB/s"));
+		assert!(
+			result.ends_with(" | Free: 1.0 MiB"),
+			"Free space should be shown last, got: {}",
+			result
+		);
+	}
+
+	#[test]
+	fn test_format_progress_display_processed_more_than_expected() {
+		// Reproduces https://github.com/timabell/disk-hog-backup/issues/83
+		// processed > total (files grew during backup)
+		let total_bytes: u64 = 1_000_000_000; // 1 GB
+		let processed: u64 = 1_500_000_000; // 1.5 GB (more than total!)
+		let elapsed = Duration::from_secs(1);
+
+		let result = format_progress(total_bytes, processed, elapsed, None);
+		// Should show 150% and 0 remaining time (saturating_sub gives 0)
+		// Rate: 1.5GB / 1s = 1.5GB/s
+		// Remaining: 0 bytes (saturating_sub)
+		assert!(result.starts_with("Progress: 1.50GB of 1.00GB (150.0%) @ 1.50GB/s | Time: elapsed 00:00:01.000, remaining 00:00:00.000, ETA "));
+	}
+
 	#[test]
 	fn truncates_to_width() {
 		assert_eq!(truncate("free: 1 GiB", 4), "free");
 		assert_eq!(truncate("µs ok", 2), "µs");
 		assert_eq!(truncate("short", 80), "short");
 	}
-
-	use super::*;
-	use crate::output::{FileRecord, Outcome};
-	use crate::report::counters::FileCase;
-	use std::path::PathBuf;
 
 	#[test]
 	fn file_record_line() {

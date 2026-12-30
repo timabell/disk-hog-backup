@@ -9,7 +9,6 @@ use std::io;
 use std::path::Path;
 
 use crate::backup::BackupOptions;
-use crate::backup_sets::backup_stats::{BackupStats, ReportInputs};
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::dhcopy::context::BackupContext;
 use crate::dhcopy::copy_file::copy_file;
@@ -17,6 +16,7 @@ use crate::dhcopy::ignore_patterns::{IgnoreManager, load_ignore_file};
 use crate::dhcopy::size_check::calculate_total_size;
 use crate::dhcopy::space::ensure_space;
 use crate::output::{Log, Output};
+use crate::report::backup_stats::{BackupStats, ReportInputs};
 use crate::report::counters::Op;
 use crate::report::environment::Environment;
 

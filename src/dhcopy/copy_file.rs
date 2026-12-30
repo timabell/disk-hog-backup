@@ -17,7 +17,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::backup_sets::backup_stats::CurrentFile;
 use crate::backup_sets::existing_sets::{ExistingSetFile, ExistingSets};
 use crate::dhcopy::context::BackupContext;
 use crate::dhcopy::copy_folder::CopyConfig;
@@ -28,6 +27,7 @@ use crate::dhcopy::metadata::{
 };
 use crate::dhcopy::space::ensure_space;
 use crate::output::{FileRecord, Outcome};
+use crate::report::backup_stats::CurrentFile;
 use crate::report::counters::{Counters, FileCase, Op};
 
 /// An existing copy to link a new file to

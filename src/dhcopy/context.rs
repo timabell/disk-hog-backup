@@ -4,11 +4,11 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::backup_sets::backup_stats::BackupStats;
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::md5_store::Md5Store;
 use crate::disk_space::DiskSpace;
 use crate::output::Log;
+use crate::report::backup_stats::BackupStats;
 
 /// Everything the walk needs across files: the sets to link from, the new
 /// set's MD5 list, the run's stats and log, and what this run has backed up
