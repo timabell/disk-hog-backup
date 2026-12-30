@@ -6,7 +6,7 @@
   "steps": [
     {
       "title": "Introduction",
-      "description": "# The copy flow and the live display\n\nThis tour follows one backup run through the code added for [ADR-006](doc/adr/0006-copy-pipeline-design.md) (copy pipeline and design report) and [ADR-007](doc/adr/0007-live-dashboard.md) (live dashboard).\n\nThe shape of it:\n\n1. **One copy thread** walks the source and backs up each file: link it, write it from memory, or stream it.\n2. **Counters** time every disk call, read, write and hash, so the time adds up to the run.\n3. **An output thread** prints a record per file, as plain lines or the dashboard, and draws the live view from the same counters.\n4. At the end, the **design report** turns the counters into a verdict on where the time went.\n\nSee also [doc/threading.md](doc/threading.md)."
+      "description": "# The copy flow and the live display\n\nThis tour follows one backup run through the code added for [ADR-006](doc/adr/0006-copy-pipeline-design.md) (copy pipeline and design report) and [ADR-007](doc/adr/0007-live-dashboard.md) (live dashboard).\n\nThe shape of it:\n\n1. **One copy thread** walks the source and backs up each file: link it, write it from memory, or stream it.\n2. **Counters** time every disk call, read, write and hash, so the time adds up to the run.\n3. **An output thread** prints a record per file, as plain lines or the dashboard, and draws the live view from the same counters.\n4. At the end, the **design report** turns the counters into a verdict on where the time went.\n\nSee also [doc/dev/threading.md](doc/dev/threading.md)."
     },
     {
       "file": "src/main.rs",

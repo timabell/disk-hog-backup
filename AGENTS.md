@@ -50,7 +50,7 @@ Disk Hog Backup is a CLI backup tool written in Rust that creates backups as nor
 
 ### Threading Model
 
-Files are copied on one thread (ADR-006, see `doc/threading.md`). For each file:
+Files are copied on one thread (ADR-006, see `doc/dev/threading.md`). For each file:
 
 1. If size and mtime match the newest earlier copy at the same path, hardlink it without reading (unless `--full-hash`).
 2. Files up to `--memory-limit` (64 MiB) are read into memory and hashed, then linked if the content exists in any existing set or earlier in this run, otherwise written from memory.
@@ -88,4 +88,4 @@ Releases are automatic on pushes to main when commits contain release-worthy pre
 ## Design Documents
 
 - `doc/adr/` - Architecture Decision Records
-- `doc/threading.md` - Threading pipeline diagrams
+- `doc/dev/threading.md` - Threading pipeline diagrams
