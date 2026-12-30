@@ -87,5 +87,6 @@ Releases are automatic on pushes to main when commits contain release-worthy pre
 
 ## Design Documents
 
+- `doc/user/` - The user guide; keep it in step with user-visible changes (options, output, what's backed up)
 - `doc/adr/` - Architecture Decision Records
 - `doc/dev/threading.md` - Threading pipeline diagrams
