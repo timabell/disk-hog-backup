@@ -50,7 +50,14 @@ impl Display for PlainDisplay {
 	fn redraw(&mut self) {
 		if self.terminal {
 			self.clear_progress();
-			let _ = write!(self.out, "{}", self.stats.progress_line());
+			// A line wider than the terminal wraps, and clearing it would
+			// only clear the last row
+			let width = ratatui::crossterm::terminal::size()
+				.map(|(columns, _)| columns as usize)
+				.unwrap_or(80);
+			let line = self.stats.progress_line();
+			let line = truncate(&line, width.saturating_sub(1));
+			let _ = write!(self.out, "{}", line);
 			self.progress_shown = true;
 		}
 		let _ = self.out.flush();
@@ -101,8 +108,23 @@ pub fn format_elapsed(elapsed: Duration) -> String {
 	}
 }
 
+/// The first `width` characters of `line`
+fn truncate(line: &str, width: usize) -> &str {
+	match line.char_indices().nth(width) {
+		Some((end, _)) => &line[..end],
+		None => line,
+	}
+}
+
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn truncates_to_width() {
+		assert_eq!(truncate("free: 1 GiB", 4), "free");
+		assert_eq!(truncate("µs ok", 2), "µs");
+		assert_eq!(truncate("short", 80), "short");
+	}
+
 	use super::*;
 	use crate::output::{FileRecord, Outcome};
 	use crate::report::counters::FileCase;
