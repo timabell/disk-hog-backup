@@ -6,6 +6,7 @@
 //! If the buffer fills because the terminal can't keep up, the copy waits
 //! rather than dropping lines.
 
+pub mod dashboard;
 pub mod plain;
 
 use std::path::PathBuf;
@@ -116,9 +117,23 @@ pub struct Output {
 }
 
 impl Output {
-	/// Start the output thread for a backup, choosing how to draw it
-	pub fn start(stats: &BackupStats) -> Self {
-		Self::start_with(Box::new(plain::PlainDisplay::new(stats.clone())))
+	/// Start the output thread for a backup: the dashboard if `dashboard`
+	/// and it can be drawn, otherwise plain lines
+	pub fn start(stats: &BackupStats, dashboard: Option<Duration>) -> Self {
+		let display: Box<dyn Display> = match dashboard
+			.and_then(|window| dashboard::Dashboard::on_stderr(stats.clone(), window))
+		{
+			Some(dashboard) => Box::new(dashboard),
+			None => Box::new(plain::PlainDisplay::new(stats.clone())),
+		};
+		Self::start_with(display)
+	}
+
+	/// Whether the dashboard can be shown: only when both stdout and stderr
+	/// are terminals, so it never mixes into redirected output
+	pub fn dashboard_possible() -> bool {
+		use std::io::IsTerminal;
+		std::io::stdout().is_terminal() && std::io::stderr().is_terminal()
 	}
 
 	pub fn start_with(mut display: Box<dyn Display>) -> Self {

@@ -205,6 +205,11 @@ impl Counters {
 		}
 	}
 
+	/// Bytes moved by `op` so far
+	pub fn bytes(&self, op: Op) -> u64 {
+		self.op(op).bytes.load(Ordering::Relaxed)
+	}
+
 	pub fn add_file_case(&self, case: FileCase, bytes: u64) {
 		self.cases[case as usize].add(bytes);
 	}

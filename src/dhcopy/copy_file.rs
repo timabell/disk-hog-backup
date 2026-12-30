@@ -17,7 +17,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::backup_sets::backup_stats::BackupStats;
+use crate::backup_sets::backup_stats::{BackupStats, CurrentFile};
 use crate::backup_sets::existing_sets::{ExistingSetFile, ExistingSets};
 use crate::backup_sets::md5_store::Md5Store;
 use crate::dhcopy::copy_folder::CopyConfig;
@@ -227,6 +227,11 @@ pub fn copy_file(
 ) -> io::Result<()> {
 	let started = Instant::now();
 	let file_size = src_metadata.len();
+	context.stats.set_current_file(Some(CurrentFile {
+		path: rel_path.to_path_buf(),
+		size: file_size,
+		read_at_start: context.stats.counters().bytes(Op::Read),
+	}));
 
 	let (mut existing_file, mut unchanged) = get_matching_existing_file(
 		rel_path,
@@ -553,6 +558,7 @@ struct FinishedFile<'a> {
 fn finish_file(context: &mut BackupContext, case: FileCase, placed: &Placed, file: FinishedFile) {
 	let stats = &context.stats;
 	let counters = stats.counters();
+	stats.set_current_file(None);
 	counters.add_file_case(case, file.size);
 	match placed {
 		Placed::Linked { .. } => match case {

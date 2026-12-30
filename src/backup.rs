@@ -35,6 +35,11 @@ pub struct BackupOptions {
 	/// so write rates are the disk's rather than memory's. 0 for never
 	/// (only the sync at the end). Linux only.
 	pub flush_interval: u64,
+	/// Show the live dashboard rather than plain lines, when stdout and
+	/// stderr are both terminals
+	pub dashboard: bool,
+	/// How far back the dashboard looks for "now" values
+	pub dashboard_window: std::time::Duration,
 }
 
 impl Default for BackupOptions {
@@ -45,6 +50,8 @@ impl Default for BackupOptions {
 			full_hash: false,
 			memory_limit: DEFAULT_MEMORY_LIMIT,
 			flush_interval: DEFAULT_FLUSH_INTERVAL,
+			dashboard: true,
+			dashboard_window: std::time::Duration::from_secs(5),
 		}
 	}
 }
@@ -68,7 +75,20 @@ impl BackupOptions {
 					ByteSize(self.flush_interval).to_string()
 				},
 			),
+			(
+				"output",
+				if self.shows_dashboard() {
+					format!("dashboard, {}s window", self.dashboard_window.as_secs_f64())
+				} else {
+					"plain lines".to_string()
+				},
+			),
 		]
+	}
+
+	/// Whether this run shows the dashboard
+	pub fn shows_dashboard(&self) -> bool {
+		self.dashboard && crate::output::Output::dashboard_possible()
 	}
 }
 

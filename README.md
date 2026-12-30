@@ -73,6 +73,8 @@ disk-hog-backup --source <SOURCE> --destination <DESTINATION>
 - `--full-hash`: Always hash source files to decide whether they changed. By default a file whose size and modification time match its copy in an existing backup set is assumed unchanged and hardlinked without being read. Use this if you don't trust modification times (e.g. tools that change content but restore the old mtime); it is slower as every file is read in full.
 - `--memory-limit <SIZE>` (default `64MiB`): Files up to this size are read into memory and hashed before anything is written, so a file whose content is already backed up (moved, renamed, touched, or a duplicate) is linked without being written. Larger files are written while they're hashed, and replaced by a link afterwards if their content turns out to be backed up already.
 - `--flush-interval <SIZE>` (default `256MiB`): While copying a file, start writing it out to the backup disk every this many bytes instead of letting the OS hold it all in memory, so the progress rate and ETA reflect the backup disk's real speed. `0` leaves it to the OS and the sync at the end of the backup. Linux only.
+- `--no-dashboard`: Print one plain line per file instead of the live dashboard. The dashboard (progress and the most recent files, redrawn in place at the bottom of the terminal, with the log scrolling above it) is only shown when stdout and stderr are both terminals, so redirected or piped output is always plain lines.
+- `--dashboard-window <SECONDS>` (default `5`): How far back the dashboard's "now" rates look.
 
 # Examples
 

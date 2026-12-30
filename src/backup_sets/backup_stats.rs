@@ -82,6 +82,20 @@ struct BackupStatsInner {
 
 	// Inaccessible files (permission denied during processing)
 	inaccessible_files: Mutex<Vec<PathBuf>>,
+
+	// The file being backed up, for the live display
+	current_file: Mutex<Option<CurrentFile>>,
+}
+
+/// The file being backed up right now
+#[derive(Debug, Clone)]
+pub struct CurrentFile {
+	/// Relative to the source folder
+	pub path: PathBuf,
+	pub size: u64,
+	/// Source bytes read in the run when this file started, so its own
+	/// progress is the run's bytes read since
+	pub read_at_start: u64,
 }
 
 /// What the design report needs besides the counters, known once the run
@@ -149,6 +163,7 @@ impl BackupStats {
 				existing_sets: Mutex::new(Vec::new()),
 				vanished_files: Mutex::new(Vec::new()),
 				inaccessible_files: Mutex::new(Vec::new()),
+				current_file: Mutex::new(None),
 			}),
 		}
 	}
@@ -202,6 +217,46 @@ impl BackupStats {
 		self.inner.files_copied.load(Ordering::Relaxed)
 			+ self.inner.files_hardlinked.load(Ordering::Relaxed)
 			+ self.inner.files_hardlinked_moved.load(Ordering::Relaxed)
+	}
+
+	/// Name of the set being written, e.g. dhb-set-20261228-091500
+	pub fn session_id(&self) -> &str {
+		&self.inner.session_id
+	}
+
+	/// Folder holding the backup sets
+	pub fn output_dir(&self) -> &Path {
+		&self.inner.output_dir
+	}
+
+	/// Note the file now being backed up (None when done), for the live
+	/// display. One write per file.
+	pub fn set_current_file(&self, file: Option<CurrentFile>) {
+		if let Ok(mut current) = self.inner.current_file.lock() {
+			*current = file;
+		}
+	}
+
+	pub fn current_file(&self) -> Option<CurrentFile> {
+		self.inner.current_file.lock().ok().and_then(|c| c.clone())
+	}
+
+	/// Backup sets on the disk at the start (newest first), and those
+	/// auto-deleted since
+	pub fn sets(&self) -> (Vec<String>, Vec<String>) {
+		let existing = self
+			.inner
+			.existing_sets
+			.lock()
+			.map(|s| s.clone())
+			.unwrap_or_default();
+		let deleted = self
+			.inner
+			.deleted_sets
+			.lock()
+			.map(|s| s.clone())
+			.unwrap_or_default();
+		(existing, deleted)
 	}
 
 	/// Get the current elapsed time since backup started
@@ -575,7 +630,7 @@ impl BackupStats {
 
 	/// Free space on the target disk, looked up at most once per
 	/// LIVE_DISK_SPACE_REFRESH as the progress display is redrawn often.
-	fn live_available(&self) -> Option<u64> {
+	pub fn live_available(&self) -> Option<u64> {
 		let mut cached = self.inner.live_available.lock().ok()?;
 		match *cached {
 			Some((looked_up, available)) if looked_up.elapsed() < LIVE_DISK_SPACE_REFRESH => {
