@@ -11,7 +11,7 @@ It starts by printing:
 
 ## The live dashboard
 
-In a terminal (stdout and stderr both terminals), or with `--tui`, it shows a dashboard at the bottom of the terminal that's redrawn in place, with the log scrolling above it:
+In a terminal (stdout and stderr both terminals), or with `--tui`, it shows a dashboard that's redrawn in place. Nothing is printed above it while it runs: the last few lines of the log, files and warnings included, are in its Log panel, and the [log file](#the-log-file) has them all:
 
 ```
  dhb-set-20261228-091500 → /media/me/backup-disk/backups ███████████░░░░░░░░░  54.2%  ETA 00:12:40
@@ -31,7 +31,7 @@ In a terminal (stdout and stderr both terminals), or with `--tui`, it shows a da
  source reads           5% /   6%  │                              │
  verdict (now): mostly backup disk metadata (71% of the time); a hasher thread could save at most …
  settings: full hash off, auto-delete on, size check on, memory limit 64.0 MiB, flush interval 256.0 MiB
- ─ Recent files ────────────────────────────────────────────────────────────────────────────────
+ ─ Log ─────────────────────────────────────────────────────────────────────────────────────────
   unchanged linked    3.9 MiB    300 µs  Pictures/2026/12/IMG_4410.jpg
   moved     linked  202.2 MiB  412.0 ms  Videos/clip.mp4 (same content as dhb-set-…/old-name/clip.mp4)
   new       copied   18.0 KiB    1.1 ms  Documents/notes/2026-12-28.md
@@ -51,9 +51,9 @@ In a terminal (stdout and stderr both terminals), or with `--tui`, it shows a da
 | Rates | read, hash and write speeds while doing each, now and the highest seen |
 | Verdict | what's limiting the speed right now |
 | Settings | the options in effect |
-| Recent files | the last few files, newest at the bottom, and the one being backed up, with how far through it is if it's large |
+| Log | the last few lines of the log, newest at the bottom: files as in the [plain log](#the-plain-log), skipped paths, warnings (in bold) and the rest; then the file being backed up, with how far through it is if it's large |
 
-If the terminal isn't tall enough for everything, only the Progress and Recent files panels are shown, or just Progress. It only displays: there are no keys to press. Ctrl-C stops the backup at once. When the backup finishes, the final dashboard is left on screen above the summary.
+If the terminal isn't tall enough for everything, only the Progress and Log panels are shown, or just Progress. It only displays: there are no keys to press. Ctrl-C stops the backup at once. When the backup finishes, the final dashboard is left on screen above the summary.
 
 ## The plain log
 

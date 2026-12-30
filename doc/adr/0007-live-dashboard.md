@@ -109,6 +109,8 @@ The copy code doesn't print. For each file it puts a record into a buffer: path,
 
 If the buffer fills because the terminal can't keep up, the copy waits rather than dropping lines. Whether that ever happens hasn't been measured; the time would show in ADR-006's Other category.
 
+**Update, 2026-12-30.** In use, inserting every file's line above the dashboard made it flicker constantly: in a run of small files that's hundreds of lines per redraw, and each insert scrolls the screen and redraws the whole dashboard. So nothing is printed above the dashboard any more. The Recent files panel became a Log panel: the last few lines of the whole log (files, skipped paths, warnings, and the lines before and after the copy), with the file in progress last. Every line still goes to the `<set>.log` file written beside each set, which meets goal 3 better than the terminal's scrollback did, and the warnings are repeated after the summary. Each draw is sent as a synchronized update, so terminals that support it show it all at once.
+
 A logging library ([#71](https://github.com/timabell/disk-hog-backup/issues/71)) can feed the same buffer later; this ADR doesn't depend on that choice.
 
 ### Without a terminal
@@ -128,9 +130,9 @@ If the terminal is too small for the panels, the dashboard shows the Progress pa
 
 | Decision | Choice |
 |---|---|
-| Form | **Inline dashboard**, ratatui with crossterm, log lines in the normal scrollback above it |
+| Form | **Inline dashboard**, ratatui with crossterm, nothing printed above it; the last lines of the log in its Log panel, all of them in the log file (update, 2026-12-30) |
 | Data | **Sampled counters**: ADR-006's counters read a few times a second, with "now" values from a short ring of samples |
-| Log | a record per file, buffered; formatted and inserted above the dashboard in one batch per redraw, every line kept; the last few also shown in the Recent files panel |
+| Log | a record per file, buffered; the last few lines of the log shown in the Log panel, every line kept in the log file (update, 2026-12-30) |
 | Without a terminal | plain buffered lines, as ADR-006; `--no-dashboard` to choose that in a terminal |
 | Interaction | view only |
 
@@ -153,7 +155,7 @@ If the terminal is too small for the panels, the dashboard shows the Progress pa
 
 ## Related issues
 
-- [#82](https://github.com/timabell/disk-hog-backup/issues/82): this ADR. The scrolling file list is the Recent files panel, with the full log in the terminal's scrollback above the dashboard.
+- [#82](https://github.com/timabell/disk-hog-backup/issues/82): this ADR. The scrolling file list is the Log panel, with the full log in the log file (update, 2026-12-30).
 - [#70](https://github.com/timabell/disk-hog-backup/issues/70): the Time, Calls, Rates and Verdict panels. Its comment links a [discussion on stdout and stderr](https://unix.stackexchange.com/questions/331611/do-progress-reports-logging-information-belong-on-stderr-or-stdout) for progress output; the dashboard is only shown when both are terminals, so it doesn't mix into redirected output.
 - [#71](https://github.com/timabell/disk-hog-backup/issues/71): a logging library could feed the log buffer.
 - [#56](https://github.com/timabell/disk-hog-backup/issues/56) (closed): the progress, remaining and ETA figures it added stay, in the Progress panel.

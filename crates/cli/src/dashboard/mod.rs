@@ -1,17 +1,22 @@
 //! The live dashboard (ADR-007): a fixed-height area at the bottom of the
-//! terminal, redrawn in place, with the log printed above it into the
-//! normal scrollback.
+//! terminal, redrawn in place. Nothing is printed above it: the last lines
+//! of the log, warnings included, are shown in its Log panel, and the log
+//! file has them all. Printing above an inline viewport scrolls the screen
+//! and redraws the whole dashboard, so in a run of small files, with
+//! hundreds of lines a redraw, it flickered.
 //!
 //! Drawing is a function of a [`View`], built from samples of the design
 //! report's counters, so it can be tested with made-up numbers.
 
 use std::collections::VecDeque;
-use std::io::Stderr;
+use std::io::{Stderr, Write};
 use std::time::Duration;
 
 use ratatui::backend::{Backend, CrosstermBackend};
+use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
-use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 mod render;
@@ -19,21 +24,21 @@ mod units;
 
 pub use render::{View, render};
 
-use disk_hog_backup_core::events::{Event, FileRecord};
+use disk_hog_backup_core::events::Event;
 use disk_hog_backup_core::frontend::Frontend;
 use disk_hog_backup_core::report::backup_stats::BackupStats;
 use disk_hog_backup_core::report::counters::Snapshot;
 use disk_hog_backup_core::report::log::lines::format_event;
-use render::{HEIGHT, RATE_OPS, RECENT_FILES, steady_rate};
+use render::{HEIGHT, LOG_LINES, RATE_OPS, steady_rate};
 
-pub struct Dashboard<B: Backend> {
+pub struct Dashboard<B: Backend + Write> {
 	terminal: Terminal<B>,
 	/// Samples over the last `window`, oldest first
 	samples: VecDeque<Snapshot>,
 	window: Duration,
-	recent: VecDeque<FileRecord>,
+	/// The last lines of the log, oldest first
+	log: VecDeque<Line<'static>>,
 	max_rates: [Option<f64>; 3],
-	width: u16,
 }
 
 impl Dashboard<CrosstermBackend<Stderr>> {
@@ -44,7 +49,7 @@ impl Dashboard<CrosstermBackend<Stderr>> {
 	}
 }
 
-impl<B: Backend> Dashboard<B> {
+impl<B: Backend + Write> Dashboard<B> {
 	pub fn new(backend: B, window: Duration) -> Option<Self> {
 		let terminal = Terminal::with_options(
 			backend,
@@ -53,15 +58,22 @@ impl<B: Backend> Dashboard<B> {
 			},
 		)
 		.ok()?;
-		let width = terminal.size().ok()?.width;
 		Some(Dashboard {
 			terminal,
 			samples: VecDeque::new(),
 			window,
-			recent: VecDeque::new(),
+			log: VecDeque::new(),
 			max_rates: [None; 3],
-			width,
 		})
+	}
+
+	/// Draws with `draw` as one update, so the terminal shows the result
+	/// all at once, not part-drawn (where it supports synchronized output;
+	/// others ignore the codes)
+	fn synchronized(&mut self, draw: impl FnOnce(&mut Terminal<B>)) {
+		let _ = execute!(self.terminal.backend_mut(), BeginSynchronizedUpdate);
+		draw(&mut self.terminal);
+		let _ = execute!(self.terminal.backend_mut(), EndSynchronizedUpdate);
 	}
 
 	fn view(&mut self, stats: &BackupStats) -> View {
@@ -97,64 +109,52 @@ impl<B: Backend> Dashboard<B> {
 			deleted,
 			max_rates: self.max_rates,
 			settings: stats.settings(),
-			recent: self.recent.iter().cloned().collect(),
+			log: self.log.iter().cloned().collect(),
 			current: stats.current_file(),
 		}
 	}
 }
 
-impl<B: Backend + Send> Frontend for Dashboard<B> {
+impl<B: Backend + Write + Send> Frontend for Dashboard<B> {
 	fn describe(&self) -> String {
 		format!("dashboard, {}s window", self.window.as_secs_f64())
 	}
 
 	fn events(&mut self, events: &[Event], _stats: &BackupStats) {
-		if let Ok(size) = self.terminal.size() {
-			self.width = size.width.max(1);
-		}
-		let lines: Vec<Line> = events
-			.iter()
-			.flat_map(format_event)
-			.map(Line::raw)
-			.collect();
-		// Long lines wrap rather than being cut off, so the log stays whole
-		let height: usize = lines
-			.iter()
-			.map(|line| line.width().max(1).div_ceil(self.width as usize))
-			.sum();
-		let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
-		let _ = self
-			.terminal
-			.insert_before(height.min(u16::MAX as usize) as u16, |buf| {
-				ratatui::widgets::Widget::render(paragraph, buf.area, buf);
-			});
-
 		for event in events {
-			if let Event::File(file) = event {
-				self.recent.push_back(file.clone());
-				if self.recent.len() > RECENT_FILES {
-					self.recent.pop_front();
-				}
+			let style = match event {
+				Event::Warning(_) => Style::new().add_modifier(Modifier::BOLD),
+				_ => Style::new(),
+			};
+			// Blank lines separate sections of the plain log; in a panel
+			// this small they'd only push lines out of view
+			for line in format_event(event).into_iter().filter(|l| !l.is_empty()) {
+				self.log.push_back(Line::styled(line, style));
 			}
+		}
+		while self.log.len() > LOG_LINES {
+			self.log.pop_front();
 		}
 	}
 
 	fn redraw(&mut self, stats: &BackupStats) {
 		let view = self.view(stats);
-		let _ = self.terminal.draw(|frame| {
-			render(frame, &view);
-			// Keep the cursor showing, on the dashboard's last line, so
-			// Ctrl-C (which stops the program at once) doesn't leave it
-			// hidden
-			let area = frame.area();
-			frame.set_cursor_position((0, area.bottom().saturating_sub(1)));
+		self.synchronized(|terminal| {
+			let _ = terminal.draw(|frame| {
+				render(frame, &view);
+				// Keep the cursor showing, on the dashboard's last line, so
+				// Ctrl-C (which stops the program at once) doesn't leave it
+				// hidden
+				let area = frame.area();
+				frame.set_cursor_position((0, area.bottom().saturating_sub(1)));
+			});
 		});
 	}
 
 	fn finish(&mut self, stats: &BackupStats) {
 		// Leave the dashboard on screen and carry on below it
 		self.redraw(stats);
-		let _ = self.terminal.backend_mut().flush();
+		let _ = Backend::flush(self.terminal.backend_mut());
 		eprintln!();
 	}
 }

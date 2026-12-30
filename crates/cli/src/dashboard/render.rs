@@ -11,16 +11,14 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::units::{format_hms, mb, mb_per_sec, progress_bar, rate, thousands};
-use disk_hog_backup_core::events::FileRecord;
 use disk_hog_backup_core::report::backup_stats::{CurrentFile, Skipped};
 use disk_hog_backup_core::report::counters::{OpTotals, Snapshot};
 use disk_hog_backup_core::report::design_report::{format_per_call, time_categories, verdict};
 use disk_hog_backup_core::report::file_case::FileCase;
-use disk_hog_backup_core::report::log::lines::format_file;
 use disk_hog_backup_core::report::op::Op;
 
-/// Files shown in the Recent files panel, the current one included
-pub(super) const RECENT_FILES: usize = 6;
+/// Lines shown in the Log panel, the file in progress included
+pub(super) const LOG_LINES: usize = 6;
 
 const PROGRESS_HEIGHT: u16 = 2;
 
@@ -36,13 +34,13 @@ const TIME_HEIGHT: u16 = TIME_ROWS as u16;
 /// The verdict and the settings
 const SUMMARY_HEIGHT: u16 = 2;
 
-const RECENT_HEIGHT: u16 = 1 + RECENT_FILES as u16;
+const LOG_HEIGHT: u16 = 1 + LOG_LINES as u16;
 
-/// Progress and Recent files only
-const SMALL_HEIGHT: u16 = PROGRESS_HEIGHT + RECENT_HEIGHT;
+/// Progress and Log only
+const SMALL_HEIGHT: u16 = PROGRESS_HEIGHT + LOG_HEIGHT;
 /// Every panel
 pub(super) const HEIGHT: u16 =
-	PROGRESS_HEIGHT + 1 + OUTCOMES_HEIGHT + 1 + TIME_HEIGHT + SUMMARY_HEIGHT + RECENT_HEIGHT;
+	PROGRESS_HEIGHT + 1 + OUTCOMES_HEIGHT + 1 + TIME_HEIGHT + SUMMARY_HEIGHT + LOG_HEIGHT;
 
 /// The operations whose rates are shown
 pub(super) const RATE_OPS: [Op; 3] = [Op::Read, Op::Hash, Op::Write];
@@ -80,13 +78,13 @@ pub struct View {
 	/// The highest rate seen this run for each of `RATE_OPS`
 	pub max_rates: [Option<f64>; 3],
 	pub settings: Vec<(&'static str, String)>,
-	/// Oldest first
-	pub recent: Vec<FileRecord>,
+	/// The last lines of the log, oldest first
+	pub log: Vec<Line<'static>>,
 	pub current: Option<CurrentFile>,
 }
 
 /// Draw the dashboard: every panel if there's room, otherwise Progress and
-/// Recent files, otherwise Progress alone
+/// Log, otherwise Progress alone
 pub fn render(frame: &mut Frame, view: &View) {
 	let area = frame.area();
 	let width = area.width;
@@ -95,11 +93,11 @@ pub fn render(frame: &mut Frame, view: &View) {
 		return;
 	}
 	if area.height < HEIGHT {
-		let [progress, recent] =
+		let [progress, log] =
 			Layout::vertical([Constraint::Length(PROGRESS_HEIGHT), Constraint::Fill(1)])
 				.areas(area);
 		frame.render_widget(Paragraph::new(progress_lines(view, width)), progress);
-		render_recent(frame, view, recent);
+		render_log(frame, view, log);
 		return;
 	}
 	let [
@@ -109,7 +107,7 @@ pub fn render(frame: &mut Frame, view: &View) {
 		time_title,
 		time,
 		summary,
-		recent,
+		log,
 	] = Layout::vertical([
 		Constraint::Length(PROGRESS_HEIGHT),
 		Constraint::Length(1),
@@ -163,17 +161,14 @@ pub fn render(frame: &mut Frame, view: &View) {
 	frame.render_widget(Paragraph::new(column(rate_lines(view), TIME_HEIGHT)), right);
 
 	frame.render_widget(Paragraph::new(summary_lines(view)), summary);
-	render_recent(frame, view, recent);
+	render_log(frame, view, log);
 }
 
-fn render_recent(frame: &mut Frame, view: &View, area: Rect) {
+fn render_log(frame: &mut Frame, view: &View, area: Rect) {
 	let [title, list] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
-	frame.render_widget(
-		Paragraph::new(title_line("Recent files", area.width)),
-		title,
-	);
-	// The most recent at the bottom, so it stays next to the log above
-	let lines = recent_lines(view);
+	frame.render_widget(Paragraph::new(title_line("Log", area.width)), title);
+	// The most recent at the bottom
+	let lines = log_lines(view);
 	let blank = (list.height as usize).saturating_sub(lines.len());
 	let lines: Vec<Line> = std::iter::repeat_n(Line::raw(""), blank)
 		.chain(lines)
@@ -443,12 +438,8 @@ fn summary_lines(view: &View) -> Vec<Line<'static>> {
 	]
 }
 
-fn recent_lines(view: &View) -> Vec<Line<'static>> {
-	let mut lines: Vec<Line> = view
-		.recent
-		.iter()
-		.map(|file| Line::raw(format_file(file)))
-		.collect();
+fn log_lines(view: &View) -> Vec<Line<'static>> {
+	let mut lines = view.log.clone();
 	if let Some(current) = &view.current {
 		let read = view
 			.run
@@ -475,15 +466,16 @@ fn recent_lines(view: &View) -> Vec<Line<'static>> {
 			dim(),
 		));
 	}
-	let skip = lines.len().saturating_sub(RECENT_FILES);
+	let skip = lines.len().saturating_sub(LOG_LINES);
 	lines.into_iter().skip(skip).collect()
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use disk_hog_backup_core::events::Outcome;
+	use disk_hog_backup_core::events::{FileRecord, Outcome};
 	use disk_hog_backup_core::report::counters::Count;
+	use disk_hog_backup_core::report::log::lines::format_file;
 	use ratatui::Terminal;
 	use ratatui::backend::TestBackend;
 	use std::path::PathBuf;
@@ -552,14 +544,17 @@ mod tests {
 				("memory limit", "64.0 MiB".into()),
 				("output", "dashboard, 5s window".into()),
 			],
-			recent: vec![FileRecord {
-				path: PathBuf::from("Pictures/2026/12/IMG_4410.jpg"),
-				case: FileCase::Unchanged,
-				outcome: Outcome::Linked,
-				size: 4_100_000,
-				elapsed: Duration::from_micros(300),
-				detail: String::new(),
-			}],
+			log: vec![
+				Line::raw(format_file(&FileRecord {
+					path: PathBuf::from("Pictures/2026/12/IMG_4410.jpg"),
+					case: FileCase::Unchanged,
+					outcome: Outcome::Linked,
+					size: 4_100_000,
+					elapsed: Duration::from_micros(300),
+					detail: String::new(),
+				})),
+				Line::raw("Warning: couldn't read Documents/locked.txt"),
+			],
 			current: Some(CurrentFile {
 				path: PathBuf::from("Videos/2026/holiday.mp4"),
 				size: 2_000_000_000,
@@ -621,7 +616,8 @@ mod tests {
 				"write    100 / 138 MB/s",
 				"verdict (now): mostly backup disk metadata (71% of the time)",
 				"settings: memory limit 64.0 MiB",
-				"Recent files",
+				"Log",
+				"Warning: couldn't read Documents/locked.txt",
 				"unchanged linked    3.9 MiB    300 µs  Pictures/2026/12/IMG_4410.jpg",
 			],
 		);
@@ -632,9 +628,9 @@ mod tests {
 	}
 
 	#[test]
-	fn smaller_terminal_shows_progress_and_recent_files() {
+	fn smaller_terminal_shows_progress_and_log() {
 		let screen = draw(&view(), 100, SMALL_HEIGHT);
-		assert_shows(&screen, &["ETA", "Recent files", "holiday.mp4"]);
+		assert_shows(&screen, &["ETA", "─ Log ", "holiday.mp4"]);
 		assert!(!screen.contains("Outcomes"), "{screen}");
 	}
 
@@ -642,7 +638,7 @@ mod tests {
 	fn small_terminal_shows_progress_alone() {
 		let screen = draw(&view(), 80, 3);
 		assert_shows(&screen, &["ETA"]);
-		assert!(!screen.contains("Recent files"), "{screen}");
+		assert!(!screen.contains("─ Log "), "{screen}");
 	}
 
 	#[test]
