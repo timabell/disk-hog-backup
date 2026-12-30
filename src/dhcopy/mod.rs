@@ -6,5 +6,5 @@ pub mod flush;
 mod ignore_patterns;
 mod link;
 mod metadata;
-mod size_check;
+pub mod size_check;
 pub mod space;

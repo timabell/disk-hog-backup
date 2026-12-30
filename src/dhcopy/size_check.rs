@@ -11,17 +11,14 @@ use crate::report::counters::{Counters, Op};
 
 /// Bytes and files found by walking the source before the backup
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) struct SourceTotals {
-	pub(super) bytes: u64,
-	pub(super) files: u64,
+pub struct SourceTotals {
+	pub bytes: u64,
+	pub files: u64,
 }
 
 /// Calculate the total size and number of files in a directory (respecting
 /// ignore patterns)
-pub(super) fn calculate_total_size(
-	source_path: &Path,
-	counters: &Counters,
-) -> io::Result<SourceTotals> {
+pub fn calculate_total_size(source_path: &Path, counters: &Counters) -> io::Result<SourceTotals> {
 	let mut totals = SourceTotals::default();
 	let ignore_manager = load_ignore_file(source_path, IgnoreManager::new(), counters)?;
 
