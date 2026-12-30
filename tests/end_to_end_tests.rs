@@ -1998,7 +1998,7 @@ fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::er
 	// Output should say which set it linked from
 	let pic_line = stderr
 		.lines()
-		.find(|l| l.contains("Hardlinked:") && l.contains("pic.jpg"))
+		.find(|l| l.contains(" linked ") && l.contains("pic.jpg"))
 		.unwrap_or_else(|| panic!("No hardlink line for pic.jpg in:\n{}", stderr));
 	assert!(
 		pic_line.contains("dhb-set-20260101-100000"),
@@ -2007,7 +2007,7 @@ fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::er
 	);
 	let moved_line = stderr
 		.lines()
-		.find(|l| l.contains("Hardlinked:") && l.contains("after.txt"))
+		.find(|l| l.contains(" linked ") && l.contains("after.txt"))
 		.unwrap_or_else(|| panic!("No hardlink line for after.txt in:\n{}", stderr));
 	assert!(
 		moved_line.contains("dhb-set-20260101-100000"),

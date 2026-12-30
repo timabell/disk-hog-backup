@@ -8,6 +8,7 @@ use crate::backup::BackupOptions;
 use crate::backup_sets::backup_stats::{BackupStats, ReportInputs};
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::dhcopy::copy_file::{BackupContext, copy_file, ensure_space};
+use crate::output::{Log, Output};
 use crate::report::counters::{Counters, Op};
 use crate::report::environment::Environment;
 
@@ -205,6 +206,11 @@ pub fn backup_folder(
 	// Track ignored paths
 	let mut ignored_paths = HashSet::new();
 
+	// From here the log goes through the output thread, until the copying is
+	// done (or fails: dropping it shows everything logged first)
+	let output = Output::start(&context.stats);
+	context.log = output.log();
+
 	// Process the files and directories using our custom ignore implementation
 	process_directory(
 		source_path,
@@ -215,9 +221,11 @@ pub fn backup_folder(
 		test_abort_after,
 	)?;
 
+	output.finish();
+	context.log = Log::direct();
+
 	// Output summary of ignored paths
 	if !ignored_paths.is_empty() {
-		context.stats.clear_progress_line();
 		eprintln!("\nIgnored paths summary:");
 		let mut sorted_paths: Vec<_> = ignored_paths.iter().collect();
 		sorted_paths.sort();
@@ -226,9 +234,6 @@ pub fn backup_folder(
 		}
 		eprintln!("Total ignored paths: {}", ignored_paths.len());
 	}
-
-	// Clear the progress display before showing final summary
-	context.stats.clear_progress_display();
 
 	// The MD5 list can be hundreds of MB; without it the set is unusable
 	if copy_config.options.auto_delete {
@@ -303,12 +308,10 @@ fn process_directory_recursive(
 			context
 				.stats
 				.add_inaccessible_file(current_path.to_path_buf());
-			context.stats.clear_progress_line();
-			eprintln!(
+			context.log.message(format!(
 				"Skipping inaccessible directory (permission denied): {}",
 				current_path.display()
-			);
-			context.stats.update_progress_display();
+			));
 			return Ok(());
 		}
 		Err(e) => return Err(e),
@@ -324,12 +327,10 @@ fn process_directory_recursive(
 			Ok(e) => e,
 			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
 				// Entry is inaccessible - log and continue to next entry
-				context.stats.clear_progress_line();
-				eprintln!(
+				context.log.message(format!(
 					"Skipping inaccessible entry in {} (permission denied)",
 					current_path.display()
-				);
-				context.stats.update_progress_display();
+				));
 				continue;
 			}
 			Err(e) => return Err(e),
@@ -338,9 +339,9 @@ fn process_directory_recursive(
 
 		// Check if this entry should be ignored
 		if ignore_manager.should_ignore(&entry_path, base_path) {
-			context.stats.clear_progress_line();
-			eprintln!("Ignoring: {}", entry_path.display());
-			context.stats.update_progress_display();
+			context
+				.log
+				.message(format!("Ignoring: {}", entry_path.display()));
 			ignored_paths.insert(entry_path.display().to_string());
 			continue;
 		}
@@ -361,12 +362,10 @@ fn process_directory_recursive(
 				context
 					.stats
 					.add_inaccessible_file(entry_path.to_path_buf());
-				context.stats.clear_progress_line();
-				eprintln!(
+				context.log.message(format!(
 					"Skipping inaccessible file (permission denied): {}",
 					entry_path.display()
-				);
-				context.stats.update_progress_display();
+				));
 				continue;
 			}
 			Err(e) => return Err(e),
@@ -381,13 +380,11 @@ fn process_directory_recursive(
 				|| file_type.is_block_device()
 				|| file_type.is_char_device()
 			{
-				context.stats.clear_progress_line();
-				eprintln!(
+				context.log.message(format!(
 					"Skipping special file: {} (type: {:?})",
 					entry_path.display(),
 					file_type
-				);
-				context.stats.update_progress_display();
+				));
 				ignored_paths.insert(entry_path.display().to_string());
 				continue;
 			}
@@ -400,12 +397,10 @@ fn process_directory_recursive(
 					context
 						.stats
 						.add_inaccessible_file(entry_path.to_path_buf());
-					context.stats.clear_progress_line();
-					eprintln!(
+					context.log.message(format!(
 						"Skipping inaccessible symlink (permission denied): {}",
 						entry_path.display()
-					);
-					context.stats.update_progress_display();
+					));
 					continue;
 				}
 				Err(e) => return Err(e),
@@ -457,26 +452,15 @@ fn process_directory_recursive(
 					context
 						.stats
 						.add_inaccessible_file(entry_path.to_path_buf());
-					context.stats.clear_progress_line();
-					eprintln!(
+					context.log.message(format!(
 						"Skipping inaccessible file (permission denied): {}",
 						entry_path.display()
-					);
-					context.stats.update_progress_display();
+					));
 					continue;
 				}
 				Err(e) => return Err(e),
 			};
-			let file_size = metadata.len();
-			context.stats.clear_progress_line();
-			eprintln!(
-				"Processing: {} ({})",
-				entry_path.display(),
-				ByteSize(file_size)
-			);
-			context.stats.update_progress_display();
-
-			// Copy the file with streaming
+			// Back up the file
 			if let Err(e) = copy_file(
 				&entry_path,
 				&metadata,
@@ -490,12 +474,10 @@ fn process_directory_recursive(
 					context
 						.stats
 						.add_inaccessible_file(entry_path.to_path_buf());
-					context.stats.clear_progress_line();
-					eprintln!(
+					context.log.message(format!(
 						"Skipping inaccessible file (permission denied): {}",
 						entry_path.display()
-					);
-					context.stats.update_progress_display();
+					));
 					continue;
 				}
 				return Err(e);
