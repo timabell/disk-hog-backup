@@ -92,10 +92,16 @@ pub struct BackupResult {
 	pub stats_path: PathBuf,
 	/// The stats file's contents: the summary and the design report
 	pub summary: Vec<String>,
-	/// Paths that vanished between being listed and being read
-	pub vanished: Vec<PathBuf>,
-	/// Paths that couldn't be read, and weren't backed up
-	pub inaccessible: Vec<PathBuf>,
+	/// Every warning logged during the run, in order, to repeat at the end
+	pub warnings: Vec<String>,
+}
+
+/// A backup that failed, with the warnings logged before it did
+#[derive(Debug)]
+pub struct BackupFailure {
+	pub error: BackupError,
+	/// Every warning logged before the failure, in order
+	pub warnings: Vec<String>,
 }
 
 /// Back up `source` into a new set in `dest`, showing the run with
@@ -110,8 +116,13 @@ pub fn backup(
 	dest: &str,
 	options: &BackupOptions,
 	frontend: Box<dyn Frontend>,
-) -> Result<BackupResult, BackupError> {
-	run(source, dest, options, frontend).map_err(BackupError::from)
+) -> Result<BackupResult, BackupFailure> {
+	// Filled in once the run's stats exist, for the warnings if it fails
+	let mut started = None;
+	run(source, dest, options, frontend, &mut started).map_err(|e| BackupFailure {
+		error: BackupError::from(e),
+		warnings: started.map(|stats| stats.warnings()).unwrap_or_default(),
+	})
 }
 
 fn run(
@@ -119,6 +130,7 @@ fn run(
 	dest: &str,
 	options: &BackupOptions,
 	frontend: Box<dyn Frontend>,
+	started: &mut Option<BackupStats>,
 ) -> io::Result<BackupResult> {
 	let source_path = Path::new(source);
 	let backup_root = Path::new(dest);
@@ -143,6 +155,7 @@ fn run(
 	};
 	let disk_identity = disk_space::get_disk_identity(backup_root);
 	let stats = BackupStats::new(&wip_set_path, &set_name, Some(initial_disk_space));
+	*started = Some(stats.clone());
 	stats.set_report_inputs(report_inputs);
 	stats.set_existing_sets(
 		existing_sets
@@ -212,8 +225,7 @@ fn run(
 		set_path,
 		stats_path,
 		summary: stats.format_summary(),
-		vanished: stats.vanished_files(),
-		inaccessible: stats.inaccessible_files(),
+		warnings: stats.warnings(),
 	})
 }
 

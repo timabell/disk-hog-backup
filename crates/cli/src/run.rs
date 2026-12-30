@@ -1,10 +1,11 @@
-//! Running a backup from the command line: the summary at the end, and
-//! the exit status
+//! Running a backup from the command line: the summary or the error at
+//! the end, every warning again, and the exit status
 
-use disk_hog_backup_core::backup::{BackupResult, backup};
+use disk_hog_backup_core::backup::backup;
 use disk_hog_backup_core::events::Frontend;
 
 use crate::args::BackupArgs;
+use crate::plain::format_warnings;
 
 /// The program's name, version, licence and home, before anything else
 pub fn print_banner(name: &str, version: &str) {
@@ -14,40 +15,30 @@ pub fn print_banner(name: &str, version: &str) {
 	println!();
 }
 
-/// Back up as `args` say, showing it with `frontend`, then show how it went.
+/// Back up as `args` say, showing it with `frontend`, then show how it went:
+/// the summary or the error, with every warning repeated at the end.
 /// Returns the exit status: 0 for done, 1 for failed.
 pub fn run(args: &BackupArgs, frontend: Box<dyn Frontend>) -> i32 {
 	match backup(&args.source, &args.destination, &args.options(), frontend) {
 		Ok(result) => {
-			print_result(&result);
+			eprintln!();
+			for line in &result.summary {
+				eprintln!("{}", line);
+			}
+			print_warnings(&result.warnings);
 			0
 		}
-		Err(e) => {
-			eprintln!("\nBackup failed: {}", e);
+		Err(failure) => {
+			print_warnings(&failure.warnings);
+			eprintln!("\nBackup failed: {}", failure.error);
 			1
 		}
 	}
 }
 
-/// The summary, and warnings about what wasn't backed up
-fn print_result(result: &BackupResult) {
-	eprintln!();
-	for line in &result.summary {
+/// Every warning from the run, so none are lost in the scrollback
+fn print_warnings(warnings: &[String]) {
+	for line in format_warnings(warnings) {
 		eprintln!("{}", line);
-	}
-	if !result.vanished.is_empty() {
-		eprintln!("\nWarning: The following paths vanished during processing");
-		for path in &result.vanished {
-			eprintln!("{}", path.display());
-		}
-	}
-	if !result.inaccessible.is_empty() {
-		eprintln!(
-			"\nWarning: The following {} paths were inaccessible (permission denied):",
-			result.inaccessible.len()
-		);
-		for path in &result.inaccessible {
-			eprintln!("  {}", path.display());
-		}
 	}
 }

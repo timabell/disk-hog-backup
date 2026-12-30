@@ -806,19 +806,86 @@ fn test_backup_skips_inaccessible_files_and_folders() -> io::Result<()> {
 		"Contents of unreadable folder should not be in the backup"
 	);
 
-	let warning = stderr
-		.split("paths were inaccessible (permission denied)")
+	// Repeated after the summary, so they aren't lost in the scrollback
+	let after_summary = stderr
+		.split("Backup Summary")
 		.nth(1)
-		.unwrap_or_else(|| panic!("Should warn about inaccessible paths, got:\n{}", stderr));
+		.unwrap_or_else(|| panic!("Should show the summary, got:\n{}", stderr));
+	let warnings = after_summary
+		.split("Warnings (2):")
+		.nth(1)
+		.unwrap_or_else(|| panic!("Should list 2 warnings at the end, got:\n{}", stderr));
 	assert!(
-		warning.contains(&unreadable_file.display().to_string()),
+		warnings.contains(&format!(
+			"Permission denied, file not backed up: {}",
+			unreadable_file.display()
+		)),
 		"Should list the unreadable file, got:\n{}",
-		warning
+		warnings
 	);
 	assert!(
-		warning.contains(&locked_dir.display().to_string()),
+		warnings.contains(&format!(
+			"Permission denied, directory not backed up: {}",
+			locked_dir.display()
+		)),
 		"Should list the unreadable folder, got:\n{}",
-		warning
+		warnings
+	);
+
+	Ok(())
+}
+
+/// A failed backup still lists the warnings from before it failed, with the
+/// error
+#[cfg(unix)]
+#[test]
+fn test_failed_backup_lists_its_warnings_with_the_error() -> io::Result<()> {
+	use std::os::unix::fs::PermissionsExt;
+
+	assert!(
+		!running_as_root(),
+		"This test can't run as root: root can read files regardless of their permissions, so unreadable files can't be set up. Run the tests as an ordinary user."
+	);
+
+	let source = create_tmp_folder("source_failed_warnings")?;
+	create_test_file(&source, "readable.txt", "readable")?;
+	create_test_file(&source, "unreadable.txt", "secret")?;
+	let unreadable_file = Path::new(&source).join("unreadable.txt");
+	fs::set_permissions(&unreadable_file, fs::Permissions::from_mode(0o000))?;
+	let _restore_file = RestorePermissions(unreadable_file.clone(), 0o644);
+
+	// The set's folder can be written to, but the backup folder can't, so
+	// the backup fails at the end, saving the MD5 list beside the set
+	let backup_root = create_tmp_folder("backups_failed_warnings")?;
+	fs::create_dir(Path::new(&backup_root).join("wip_dhb-set-20250101-000000"))?;
+	fs::set_permissions(&backup_root, fs::Permissions::from_mode(0o555))?;
+	let _restore_root = RestorePermissions(backup_root.clone().into(), 0o755);
+
+	let output = run_backup_at(&source, &backup_root, "2025-01-01T00:00:00Z")
+		.failure()
+		.get_output()
+		.clone();
+	let stderr = String::from_utf8_lossy(&output.stderr);
+
+	let end = stderr
+		.split("Warnings (1):")
+		.nth(1)
+		.unwrap_or_else(|| panic!("Should list the warning at the end, got:\n{}", stderr));
+	let (warnings, error) = end
+		.split_once("Backup failed:")
+		.unwrap_or_else(|| panic!("Should give the error after the warnings, got:\n{}", stderr));
+	assert!(
+		warnings.contains(&format!(
+			"Permission denied, file not backed up: {}",
+			unreadable_file.display()
+		)),
+		"Should list the unreadable file, got:\n{}",
+		stderr
+	);
+	assert!(
+		error.contains("Permission denied"),
+		"Should say why it failed, got:\n{}",
+		stderr
 	);
 
 	Ok(())

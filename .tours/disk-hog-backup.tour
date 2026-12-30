@@ -34,9 +34,9 @@
 		},
 		{
 			"file": "crates/cli/src/run.rs",
-			"line": 19,
+			"line": 21,
 			"title": "Running a backup, from the command line",
-			"description": "This is the whole contract between a frontend and the engine:\n\n```rust\nbackup(source, destination, &options, frontend)\n    -> Result<BackupResult, BackupError>\n```\n\nThe command-line frontends then print the summary and turn the outcome into an exit status: **0** for done, **1** for failed."
+			"description": "This is the whole contract between a frontend and the engine:\n\n```rust\nbackup(source, destination, &options, frontend)\n    -> Result<BackupResult, BackupError>\n```\n\nThe command-line frontends then print the summary or the error, and every warning from the run again so none are lost in the scrollback. They turn the outcome into an exit status: **0** for done, **1** for failed."
 		},
 		{
 			"file": "crates/tui/src/dashboard/mod.rs",
@@ -52,19 +52,19 @@
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 108,
+			"line": 114,
 			"title": "One backup run",
 			"description": "`backup` is the engine's front door.\n\nThe most important rule is in its doc comment. A new set is made under a `wip_` name and only renamed to `dhb-set-…` once it's complete. Everything else (hardlinking, auto-delete, the user) only trusts `dhb-set-` folders, so a backup that's killed, runs out of space or has its disk unplugged can never be mistaken for a good one."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 117,
+			"line": 128,
 			"title": "The steps of a run",
 			"description": "In order:\n\n1. Create the destination and check its free space.\n2. **Load every existing set's MD5 list.** This index is how files are found to link to.\n3. Name the new set from the current time (UTC).\n4. Detect the environment (OS, CPU, the disks' storage stack) for the design report.\n5. Start the output thread, which hands events to the frontend.\n6. Create the `wip_` folder and copy the source into it.\n7. Save the MD5 list, flush everything to disk, rename `wip_dhb-set-…` to `dhb-set-…`, flush again.\n8. Save the stats file beside the set."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 196,
+			"line": 209,
 			"title": "Finishing a set safely",
 			"description": "The order here matters.\n\nEverything is flushed to the disk *before* the rename, so a set that has its final name is known to be on the disk in full. Then the rename is flushed too.\n\nOn Linux the flush is `syncfs`, for just the backup disk. macOS has no `syncfs`, so it uses `sync`. Windows only lets an administrator flush a whole volume, so it's left to the system there, and the guide tells Windows users to eject the disk before unplugging it."
 		},
@@ -72,17 +72,17 @@
 			"file": "crates/core/src/events.rs",
 			"line": 56,
 			"title": "What the engine reports",
-			"description": "The engine never prints. Instead it reports what happens as `Event`s: the disk's space, the sets found, each file backed up, warnings, and each step of finishing the set.\n\nEach frontend decides how to show them. The plain command prints a line per event, and the dashboard scrolls them above its panels."
+			"description": "The engine never prints. Instead it reports what happens as `Event`s: the disk's space, the sets found, each file backed up, warnings, and each step of finishing the set.\n\nEach frontend decides how to show them. The plain command prints a line per event, and the dashboard scrolls them above its panels.\n\nThe output thread also keeps every `Warning` in the stats, so the run can repeat them all at the end."
 		},
 		{
 			"file": "crates/core/src/events.rs",
-			"line": 127,
+			"line": 128,
 			"title": "A frontend",
 			"description": "Anything that implements these four methods can show a backup:\n\n- `events`: here's what happened, in order;\n- `redraw`: time to update the progress (every 200 ms);\n- `finish`: the run is over; leave the screen tidy;\n- `describe`: how you show the run, recorded in the design report's settings.\n\nProgress isn't sent as events. Frontends read it from the shared `BackupStats` whenever they redraw, so a slow frontend never has to catch up on stale progress."
 		},
 		{
 			"file": "crates/core/src/events.rs",
-			"line": 198,
+			"line": 199,
 			"title": "The output thread",
 			"description": "Showing the run happens on a thread of its own, so a slow terminal doesn't slow the copy.\n\nEvents go through a **bounded** channel. If the frontend falls 4096 events behind, the copy waits rather than dropping any, so the log is always complete.\n\nThe loop waits for events until the next redraw is due, hands over whatever arrived as one batch, and redraws on time either way."
 		},
@@ -160,7 +160,7 @@
 		},
 		{
 			"file": "crates/core/src/dhcopy/copy_file.rs",
-			"line": 210,
+			"line": 216,
 			"title": "Trying each copy in turn",
 			"description": "`link_targets` lists the existing copies with this content, best first: the same path in an earlier set (newest first), then the same content at another path, then files already backed up in this run.\n\nEach is tried in turn. A copy might have been deleted by auto-delete a moment ago, its metadata might rule it out, or it might have reached the filesystem's link limit. If none can be used, the file is written: from memory if it was small, or kept as already streamed if it was large."
 		},
@@ -172,7 +172,7 @@
 		},
 		{
 			"file": "crates/core/src/dhcopy/data.rs",
-			"line": 128,
+			"line": 125,
 			"title": "Sparse files stay sparse",
 			"description": "Some files (virtual machine disks, databases) are mostly zeros that the filesystem doesn't actually store: they're \"sparse\".\n\nA naive copy would write every zero out and fill the backup disk. Here, runs of all-zero blocks are skipped with a seek, leaving holes, so the copy is as sparse as the original. See [ADR-005](doc/adr/0005-sparse-file-preservation.md)."
 		},

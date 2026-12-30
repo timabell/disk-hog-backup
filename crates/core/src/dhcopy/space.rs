@@ -75,8 +75,8 @@ pub fn ensure_space(
 				.unwrap_or_default();
 			if available >= bytes {
 				// Only the headroom is short; it may still fit
-				context.log.message(format!(
-					"❌ Warning: No backup sets left to auto-delete (keeping most recent {}), continuing",
+				context.log.warning(format!(
+					"No backup sets left to auto-delete (keeping the most recent, {}), carrying on as it may still fit",
 					kept
 				));
 				return Ok(());

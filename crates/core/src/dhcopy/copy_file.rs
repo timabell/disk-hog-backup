@@ -178,13 +178,19 @@ pub fn copy_file(
 		context.buffer = buffer;
 		match result {
 			Some(r) => r,
-			None => return Ok(()),
+			None => {
+				context.skip_vanished(src_path);
+				return Ok(());
+			}
 		}
 	} else {
 		// Large files: read, hash and write in one pass
 		match stream_copy(src_path, dst_path, config, &context.stats)? {
 			Some((hash, written)) => (hash, Some(written)),
-			None => return Ok(()), // vanished
+			None => {
+				context.skip_vanished(src_path);
+				return Ok(());
+			}
 		}
 	};
 

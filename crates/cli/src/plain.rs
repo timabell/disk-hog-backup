@@ -155,6 +155,16 @@ pub fn format_event(event: &Event) -> Vec<String> {
 	}
 }
 
+/// The warnings repeated at the end of a run, if there were any
+pub fn format_warnings(warnings: &[String]) -> Vec<String> {
+	if warnings.is_empty() {
+		return vec![];
+	}
+	let mut lines = vec![String::new(), format!("Warnings ({}):", warnings.len())];
+	lines.extend(warnings.iter().map(|warning| format!("  {}", warning)));
+	lines
+}
+
 /// A file backed up, as one line of the log
 pub fn format_file(file: &FileRecord) -> String {
 	let detail = if file.detail.is_empty() {

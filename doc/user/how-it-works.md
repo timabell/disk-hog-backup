@@ -46,8 +46,8 @@ Files with large runs of zeros, such as virtual machine disk images, are written
 | Symbolic links | Recreated as symbolic links with the same target. They aren't followed, so the target isn't backed up through the link |
 | Named pipes, sockets and device files | Skipped, and listed as skipped |
 | Paths matched by a [`.dhbignore`](ignoring-files.md) | Skipped, and listed at the end |
-| Files or folders you don't have permission to read | Skipped, and listed at the end as inaccessible. The backup carries on |
-| Files deleted while the backup is running | Skipped, and listed at the end as vanished |
+| Files or folders you don't have permission to read | Skipped with a warning, listed again at the end. The backup carries on |
+| Files deleted while the backup is running | Skipped with a warning, listed again at the end |
 
 Not kept:
 

@@ -43,13 +43,13 @@ With `--auto-delete`, `Backup disk is full: … auto-delete has no backup sets l
 
 A backup was interrupted: stopped with Ctrl-C, killed, out of space, or the disk was unplugged. The folder is incomplete. Later backups ignore it and `--auto-delete` doesn't delete it. Delete it yourself when you've checked you don't need anything in it. See [Interrupted backups](how-it-works.md#interrupted-backups).
 
-## Files listed as inaccessible
+## Permission denied, not backed up
 
-`Skipping inaccessible file (permission denied): …` during the backup, and a list at the end. The user running the backup couldn't read them, so they weren't backed up. The rest of the backup carries on. Run the backup as a user who can read them, fix their permissions, or [ignore](ignoring-files.md) them to stop the warning.
+`Warning: Permission denied, file not backed up: …` during the backup, and again in the warnings at the end. The user running the backup couldn't read them, so they weren't backed up. The rest of the backup carries on. Run the backup as a user who can read them, fix their permissions, or [ignore](ignoring-files.md) them to stop the warning.
 
-## Files listed as vanished
+## Deleted while the backup ran
 
-They were deleted between being listed and being read, usually temporary files. Nothing to do, unless they're files you expected to be backed up.
+`Warning: Deleted while the backup ran, not backed up: …`. They were deleted between being listed and being read, usually temporary files. Nothing to do, unless they're files you expected to be backed up.
 
 ## A changed file wasn't backed up
 

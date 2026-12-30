@@ -41,10 +41,7 @@ pub(super) fn read_into_memory(
 fn open_source(src_path: &Path, stats: &BackupStats) -> io::Result<Option<File>> {
 	match stats.counters().time(Op::SrcMeta, || File::open(src_path)) {
 		Ok(file) => Ok(Some(file)),
-		Err(e) if e.kind() == io::ErrorKind::NotFound => {
-			stats.add_vanished_file(src_path.to_path_buf());
-			Ok(None)
-		}
+		Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
 		Err(e) => Err(e),
 	}
 }

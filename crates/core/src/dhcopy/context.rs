@@ -51,6 +51,26 @@ impl BackupContext {
 		self.new_md5_store.save()
 	}
 
+	/// A path that couldn't be read, so isn't backed up
+	pub fn skip_inaccessible(&self, path: &Path, what: &str) {
+		self.stats.add_inaccessible_file(path.to_path_buf());
+		self.log.warning(format!(
+			"Permission denied, {} not backed up: {}",
+			what,
+			path.display()
+		));
+	}
+
+	/// A file that was deleted between being listed and being read, so
+	/// isn't backed up
+	pub fn skip_vanished(&self, path: &Path) {
+		self.stats.add_vanished_file(path.to_path_buf());
+		self.log.warning(format!(
+			"Deleted while the backup ran, not backed up: {}",
+			path.display()
+		));
+	}
+
 	/// Returns the path where the MD5 file will be saved.
 	pub fn md5_file_path(&self) -> std::path::PathBuf {
 		self.new_md5_store.md5_file_path()

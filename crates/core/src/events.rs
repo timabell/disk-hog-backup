@@ -74,7 +74,8 @@ pub enum Event {
 	File(FileRecord),
 	/// Anything else worth a line: skipped files, deleted sets
 	Message(String),
-	/// Something went wrong but the backup carries on
+	/// Something went wrong but the backup carries on, such as a file that
+	/// couldn't be backed up. Each is repeated at the end of the run.
 	Warning(String),
 	/// The new set's MD5 list and its checksum have been written
 	Md5Saved { list: PathBuf, checksum: PathBuf },
@@ -202,12 +203,12 @@ fn run(receiver: Receiver<Msg>, frontend: &mut dyn Frontend, stats: &BackupStats
 		let timeout = next_redraw.saturating_duration_since(Instant::now());
 		let stop = match receiver.recv_timeout(timeout) {
 			Ok(Msg::Record(record)) => {
-				batch.push(record);
+				keep(record, &mut batch, stats);
 				// Take everything already waiting, so it's shown in one batch
 				let mut stop = false;
 				while let Ok(msg) = receiver.try_recv() {
 					match msg {
-						Msg::Record(record) => batch.push(record),
+						Msg::Record(record) => keep(record, &mut batch, stats),
 						Msg::Stop => stop = true,
 					}
 				}
@@ -229,6 +230,15 @@ fn run(receiver: Receiver<Msg>, frontend: &mut dyn Frontend, stats: &BackupStats
 			next_redraw = Instant::now() + REDRAW_INTERVAL;
 		}
 	}
+}
+
+/// Add an event to the batch for the frontend, noting any warning to repeat
+/// at the end of the run
+fn keep(event: Event, batch: &mut Vec<Event>, stats: &BackupStats) {
+	if let Event::Warning(text) = &event {
+		stats.add_warning(text.clone());
+	}
+	batch.push(event);
 }
 
 #[cfg(test)]

@@ -114,7 +114,7 @@ fn process_directory_recursive(
 		Ok(entries) => entries,
 		Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
 			// Directory is inaccessible - log and continue
-			skip_inaccessible(context, current_path, "directory");
+			context.skip_inaccessible(current_path, "directory");
 			return Ok(());
 		}
 		Err(e) => return Err(e),
@@ -130,8 +130,8 @@ fn process_directory_recursive(
 			Ok(e) => e,
 			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
 				// Entry is inaccessible - log and continue to next entry
-				context.log.message(format!(
-					"Skipping inaccessible entry in {} (permission denied)",
+				context.log.warning(format!(
+					"Permission denied, an entry in {} not backed up",
 					current_path.display()
 				));
 				continue;
@@ -163,7 +163,7 @@ fn process_directory_recursive(
 		let file_type = match counters.time(Op::SrcMeta, || entry.file_type()) {
 			Ok(ft) => ft,
 			Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
-				skip_inaccessible(context, &entry_path, "file");
+				context.skip_inaccessible(&entry_path, "file");
 				continue;
 			}
 			Err(e) => return Err(e),
@@ -184,7 +184,7 @@ fn process_directory_recursive(
 			let target = match counters.time(Op::SrcMeta, || fs::read_link(&entry_path)) {
 				Ok(t) => t,
 				Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
-					skip_inaccessible(context, &entry_path, "symlink");
+					context.skip_inaccessible(&entry_path, "symlink");
 					continue;
 				}
 				Err(e) => return Err(e),
@@ -243,12 +243,12 @@ fn process_directory_recursive(
 				Ok(m) => m,
 				Err(ref e) if e.kind() == io::ErrorKind::NotFound => {
 					// File vanished between directory scan and processing
-					context.stats.add_vanished_file(entry_path.to_path_buf());
+					context.skip_vanished(&entry_path);
 					continue;
 				}
 				Err(ref e) if e.kind() == io::ErrorKind::PermissionDenied => {
 					// File is inaccessible
-					skip_inaccessible(context, &entry_path, "file");
+					context.skip_inaccessible(&entry_path, "file");
 					continue;
 				}
 				Err(e) => return Err(e),
@@ -264,7 +264,7 @@ fn process_directory_recursive(
 				dest_path,
 			) {
 				if e.kind() == io::ErrorKind::PermissionDenied {
-					skip_inaccessible(context, &entry_path, "file");
+					context.skip_inaccessible(&entry_path, "file");
 					continue;
 				}
 				return Err(e);
@@ -306,16 +306,6 @@ pub(super) fn is_special_file(file_type: &fs::FileType) -> bool {
 		let _ = file_type;
 		false
 	}
-}
-
-/// Note a path that couldn't be read, to list at the end, and carry on
-fn skip_inaccessible(context: &BackupContext, path: &Path, what: &str) {
-	context.stats.add_inaccessible_file(path.to_path_buf());
-	context.log.message(format!(
-		"Skipping inaccessible {} (permission denied): {}",
-		what,
-		path.display()
-	));
 }
 
 /// DHB_TEST_FILE_DELAY_MS, read once

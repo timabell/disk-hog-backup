@@ -82,7 +82,7 @@ The columns are: what had happened to the file, what was done, its size, how lon
 
 A file is copied rather than linked, with a note saying why, when the existing copy has too many hardlinks, or when linking would change the modification time or permissions of another file that shares the copy (see [Metadata](metadata-trade-off.md#when-it-doesnt-happen)).
 
-Other lines say what was skipped (`Ignoring: …`, `Skipping special file: …`, `Skipping inaccessible file (permission denied): …`) and what auto-delete did.
+Other lines say what was skipped (`Ignoring: …`, `Skipping special file: …`) and what auto-delete did. Lines starting `Warning:` are for things that went wrong without stopping the backup, such as a file that couldn't be read, and are all listed again at the end.
 
 The copy never waits for the terminal except when the output can't keep up at all, so a slow terminal doesn't slow the backup down much, and no line is ever dropped.
 
@@ -91,7 +91,9 @@ The copy never waits for the terminal except when the output can't keep up at al
 - `MD5 hashes saved to: …` and `MD5 checksum saved to: …`: the set's MD5 list and its checksum.
 - `Flushing writes to the backup disk...`: waiting for everything to be on the disk before the set is marked complete. On a slow disk this can take a while.
 - The summary, also saved as `<set>-stats.txt` (below).
-- Warnings listing paths that vanished during the backup, or couldn't be read.
+- `Warnings (N):` with every warning from the run, if there were any.
+
+If the backup fails, the warnings from before it failed are listed, followed by `Backup failed: …` with the reason.
 
 ## The stats file
 

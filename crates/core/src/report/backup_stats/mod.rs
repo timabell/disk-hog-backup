@@ -88,6 +88,9 @@ struct BackupStatsInner {
 	// Inaccessible files (permission denied during processing)
 	inaccessible_files: Mutex<Vec<PathBuf>>,
 
+	// Every warning logged, in order, to repeat at the end
+	warnings: Mutex<Vec<String>>,
+
 	// The file being backed up, for the live display
 	current_file: Mutex<Option<CurrentFile>>,
 
@@ -185,6 +188,7 @@ impl BackupStats {
 				existing_sets: Mutex::new(Vec::new()),
 				vanished_files: Mutex::new(Vec::new()),
 				inaccessible_files: Mutex::new(Vec::new()),
+				warnings: Mutex::new(Vec::new()),
 				current_file: Mutex::new(None),
 				ignored: AtomicU64::new(0),
 			}),
@@ -398,15 +402,6 @@ impl BackupStats {
 		}
 	}
 
-	/// Paths that vanished between being listed and being read
-	pub fn vanished_files(&self) -> Vec<PathBuf> {
-		self.inner
-			.vanished_files
-			.lock()
-			.map(|v| v.clone())
-			.unwrap_or_default()
-	}
-
 	/// Record that a file was inaccessible due to permission denied
 	pub fn add_inaccessible_file(&self, path: PathBuf) {
 		if let Ok(mut inaccessible_files) = self.inner.inaccessible_files.lock() {
@@ -414,10 +409,17 @@ impl BackupStats {
 		}
 	}
 
-	/// Paths that couldn't be read (permission denied)
-	pub fn inaccessible_files(&self) -> Vec<PathBuf> {
+	/// Record a warning, to repeat at the end of the run
+	pub fn add_warning(&self, text: String) {
+		if let Ok(mut warnings) = self.inner.warnings.lock() {
+			warnings.push(text);
+		}
+	}
+
+	/// Every warning so far, in order
+	pub fn warnings(&self) -> Vec<String> {
 		self.inner
-			.inaccessible_files
+			.warnings
 			.lock()
 			.map(|v| v.clone())
 			.unwrap_or_default()
