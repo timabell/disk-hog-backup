@@ -48,23 +48,23 @@
 			"file": "crates/core/src/lib.rs",
 			"line": 1,
 			"title": "The engine",
-			"description": "The core crate's modules, in the order the tour visits them:\n\n- `backup`: one backup run, start to finish;\n- `events`, `error`: how the engine talks to a frontend;\n- `backup_sets`: the sets already on the backup disk;\n- `dhcopy`: copying the source into the new set;\n- `report`: measuring the run;\n- `disk_space`: free space, and which disk a path is on."
+			"description": "The core crate's modules, in the order the tour visits them:\n\n- `backup`: one backup run, start to finish;\n- `events`, `error`: how the engine talks to a frontend;\n- `backup_sets`: the sets already on the backup disk;\n- `source`: walking the source;\n- `file`: backing up one file;\n- `backup_disk`: making room, and flushing writes;\n- `report`: measuring the run;\n- `disk_space`: free space, and which disk a path is on."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 125,
+			"line": 126,
 			"title": "One backup run",
 			"description": "`backup` is the engine's front door.\n\nThe most important rule is in its doc comment. A new set is made under a `wip_` name and only renamed to `dhb-set-…` once it's complete. Everything else (hardlinking, auto-delete, the user) only trusts `dhb-set-` folders, so a backup that's killed, runs out of space or has its disk unplugged can never be mistaken for a good one."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 163,
+			"line": 164,
 			"title": "The steps of a run",
 			"description": "In order:\n\n1. Create the destination and check its free space.\n2. **Load every existing set's MD5 list.** This index is how files are found to link to.\n3. Name the new set from the current time (UTC).\n4. Detect the environment (OS, CPU, the disks' storage stack) for the design report.\n5. Start the output thread, which hands events to the frontend.\n6. Create the `wip_` folder and copy the source into it.\n7. Save the MD5 list, flush everything to disk, rename `wip_dhb-set-…` to `dhb-set-…`, flush again.\n8. Save the stats file beside the set.\n9. Finish the log with the summary and the warnings, and give it the set's name too.\n\nThe log is created before the output thread starts as `wip_dhb-set-….log`, and every event goes to it as well as to the frontend."
 		},
 		{
 			"file": "crates/core/src/backup.rs",
-			"line": 259,
+			"line": 260,
 			"title": "Finishing a set safely",
 			"description": "The order here matters.\n\nEverything is flushed to the disk *before* the rename, so a set that has its final name is known to be on the disk in full. Then the rename is flushed too.\n\nOn Linux the flush is `syncfs`, for just the backup disk. macOS has no `syncfs`, so it uses `sync`. Windows only lets an administrator flush a whole volume, so it's left to the system there, and the guide tells Windows users to eject the disk before unplugging it."
 		},
@@ -117,67 +117,67 @@
 			"description": "All the sets' MD5 lists, loaded at the start into two maps:\n\n- **by path**: every version of each path, and which sets hold it. This answers \"was this file here last time, and is it unchanged?\"\n- **by hash**: every path that has ever had this content. This answers \"does this content already exist anywhere?\", which finds files that were moved, renamed, reverted or duplicated.\n\nAny set can supply a link, not just the newest. Backup disks get rotated, and a set may be partial or of a different source; matching MD5 means identical content, whichever set it's in."
 		},
 		{
-			"file": "crates/core/src/dhcopy/copy_folder.rs",
-			"line": 32,
+			"file": "crates/core/src/source/walk.rs",
+			"line": 24,
 			"title": "Walking the source",
-			"description": "`copy_folder` walks the source, depth first:\n\n- folders are recreated;\n- symlinks are copied as symlinks, never followed, so a link loop can't trap it;\n- pipes, sockets and devices are skipped;\n- paths it can't read are listed at the end rather than stopping the backup;\n- each regular file goes to `copy_file`.\n\nEverything happens on **one thread**. [ADR-006](doc/adr/0006-copy-pipeline-design.md) explains why: it measured the run first rather than guessing that more threads would help."
+			"description": "`backup_folder` walks the source, depth first:\n\n- folders are recreated;\n- symlinks are copied as symlinks, never followed, so a link loop can't trap it;\n- pipes, sockets and devices are skipped;\n- paths it can't read are listed at the end rather than stopping the backup;\n- each regular file goes to `backup_file`.\n\nEverything happens on **one thread**. [ADR-006](doc/adr/0006-copy-pipeline-design.md) explains why: it measured the run first rather than guessing that more threads would help."
 		},
 		{
-			"file": "crates/core/src/dhcopy/copy_folder.rs",
-			"line": 186,
+			"file": "crates/core/src/source/walk.rs",
+			"line": 178,
 			"title": "Symlinks, and Windows",
 			"description": "A symlink is recreated as a symlink to the same target.\n\nWindows only lets administrators, or anyone in Developer Mode, make symlinks. A Windows user profile is full of junctions (such as `Application Data`), which count as symlinks too. Rather than failing the whole backup, each link Windows refuses is skipped with a warning."
 		},
 		{
-			"file": "crates/core/src/dhcopy/ignore_patterns.rs",
+			"file": "crates/core/src/source/ignore_patterns.rs",
 			"line": 10,
 			"title": "Ignoring files",
 			"description": "A `.dhbignore` file in any folder works like a `.gitignore`: globs, `!` to un-ignore, a trailing `/` for folders only, and a leading `/` to anchor a pattern to the file's own folder. Nothing is ignored unless a `.dhbignore` says so.\n\nThe rules are in [Ignoring files](doc/user/ignoring-files.md)."
 		},
 		{
-			"file": "crates/core/src/dhcopy/copy_file.rs",
+			"file": "crates/core/src/file/backup_file.rs",
 			"line": 73,
 			"title": "Backing up one file",
 			"description": "The heart of the program: what to do with one file.\n\nThe source's metadata was already looked up during the walk and is passed in, so it's never looked up twice (\"stat once\" in ADR-006). The aim throughout is to **read each source file at most once and write nothing that isn't needed.**"
 		},
 		{
-			"file": "crates/core/src/dhcopy/copy_file.rs",
+			"file": "crates/core/src/file/backup_file.rs",
 			"line": 115,
 			"title": "The fast path: unchanged files",
 			"description": "If a file has the same size and modification time as the newest copy at the same path, it's linked to that copy **without being read at all**.\n\nThis is what makes a second backup of a big folder take seconds rather than hours. It trusts the modification time, as rsync and make do. [ADR-008](doc/adr/0008-trust-size-and-mtime.md) records why that's safe enough, and `--full-hash` turns it off."
 		},
 		{
-			"file": "crates/core/src/dhcopy/copy_file.rs",
+			"file": "crates/core/src/file/backup_file.rs",
 			"line": 162,
 			"title": "Hash first, or write as you go",
 			"description": "Anything else has to be read and hashed to find out whether its content already exists somewhere. There are two strategies:\n\n- **Small files** (up to `--memory-limit`, 64 MiB) are read into memory and hashed *before* anything is written, so a file whose content exists is never written at all.\n- **Large files** are read, hashed and written in a single pass, as holding them in memory would be too costly. If the content turns out to exist, the copy is replaced by a link. That write was wasted, and the design report counts it, so the limit can be tuned with real numbers."
 		},
 		{
-			"file": "crates/core/src/dhcopy/copy_file.rs",
+			"file": "crates/core/src/file/backup_file.rs",
 			"line": 49,
 			"title": "A subtle one: shared metadata",
 			"description": "A hardlink isn't a copy: every name for it shares **one** set of metadata (modification time, permissions).\n\nSo if this file is linked to a copy that also belongs to a *different* source file, giving it this file's mtime would change that other file's copy too. The next backup would then see the other file as changed, re-link it, change this one, and so on forever.\n\nThese rules say when a copy may only be linked to if its metadata already matches. The trade-off this forces, preferring space and content over metadata, is explained for users in [the metadata trade-off](doc/user/metadata-trade-off.md)."
 		},
 		{
-			"file": "crates/core/src/dhcopy/copy_file.rs",
+			"file": "crates/core/src/file/backup_file.rs",
 			"line": 216,
 			"title": "Trying each copy in turn",
 			"description": "`link_targets` lists the existing copies with this content, best first: the same path in an earlier set (newest first), then the same content at another path, then files already backed up in this run.\n\nEach is tried in turn. A copy might have been deleted by auto-delete a moment ago, its metadata might rule it out, or it might have reached the filesystem's link limit. If none can be used, the file is written: from memory if it was small, or kept as already streamed if it was large."
 		},
 		{
-			"file": "crates/core/src/dhcopy/link.rs",
+			"file": "crates/core/src/file/link.rs",
 			"line": 48,
 			"title": "Making a link",
 			"description": "Linking, carefully:\n\n- When a streamed copy is being *replaced* by a link, the link is made beside it and renamed over it, so there's never a moment with neither.\n- Filesystems cap the number of names one file can have (65,000 on ext4; it's easily reached by thousands of identical small files, such as empty ones). At the cap, the file is copied instead.\n- On Windows the same code makes NTFS hardlinks. FAT and exFAT have no hardlinks, which is why the guide says not to use them for a backup disk."
 		},
 		{
-			"file": "crates/core/src/dhcopy/data.rs",
+			"file": "crates/core/src/file/data.rs",
 			"line": 125,
 			"title": "Sparse files stay sparse",
 			"description": "Some files (virtual machine disks, databases) are mostly zeros that the filesystem doesn't actually store: they're \"sparse\".\n\nA naive copy would write every zero out and fill the backup disk. Here, runs of all-zero blocks are skipped with a seek, leaving holes, so the copy is as sparse as the original. See [ADR-005](doc/adr/0005-sparse-file-preservation.md)."
 		},
 		{
-			"file": "crates/core/src/dhcopy/space.rs",
+			"file": "crates/core/src/backup_disk/make_room.rs",
 			"line": 34,
 			"title": "Making room: auto-delete",
 			"description": "With `--auto-delete`, space is checked **just before each file is written**, not once at the start. Deleting is put off until it's really needed, so the most old sets survive.\n\nIt never deletes the set being made, nor the newest complete one."
@@ -189,14 +189,14 @@
 			"description": "Which set to delete is chosen at random, weighted by how close each set is to the one before it: weight = (1 / days since the previous set)^exponent.\n\nSets taken close together are the likeliest to go, so over time the survivors spread out: many recent sets, fewer older ones, like a hand-made rotation scheme, but with no schedule to configure. See [ADR-004](doc/adr/0004-automatic-space-management-and-testing-strategy.md) and [Space and auto-delete](doc/user/space-and-auto-delete.md)."
 		},
 		{
-			"file": "crates/core/src/dhcopy/size_check.rs",
+			"file": "crates/core/src/source/size_check.rs",
 			"line": 14,
 			"title": "Adding up the source first",
 			"description": "Before copying, the source is walked once just to add up its size, so progress can show a percentage and an estimated finish time.\n\nOn a large source this walk costs time of its own, so `--no-size-check` skips it, and progress then shows only what's been done."
 		},
 		{
-			"file": "crates/core/src/dhcopy/flush.rs",
-			"line": 19,
+			"file": "crates/core/src/backup_disk/flush.rs",
+			"line": 49,
 			"title": "Honest progress on Linux",
 			"description": "Operating systems keep written data in memory and write it to disk later. Without help, the progress rate would show how fast memory fills, then stall at the end.\n\nOn Linux, every `--flush-interval` bytes of a copy, the range just written is started on its way to the disk without waiting. That keeps the disk busy and the rate honest. Other platforms don't have this call, so they rely on the flush at the end."
 		},

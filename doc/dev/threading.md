@@ -6,7 +6,7 @@ The multi-threaded pipeline this replaced (a reader, hasher and writer thread pe
 
 ## Per file
 
-From `crates/core/src/dhcopy/copy_file.rs`:
+From `crates/core/src/file/backup_file.rs`:
 
 ```mermaid
 flowchart TD

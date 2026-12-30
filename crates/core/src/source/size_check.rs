@@ -5,9 +5,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::dhcopy::copy_folder::is_special_file;
-use crate::dhcopy::ignore_patterns::{IgnoreManager, load_ignore_file};
 use crate::report::counters::{Counters, Op};
+use crate::source::ignore_patterns::{IgnoreManager, load_ignore_file};
+use crate::source::walk::is_special_file;
 
 /// Bytes and files found by walking the source before the backup
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

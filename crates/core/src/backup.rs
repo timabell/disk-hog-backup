@@ -2,13 +2,12 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::backup_disk::make_room::ensure_space;
+use crate::backup_disk::sync::sync_filesystem;
 use crate::backup_sets::WIP_PREFIX;
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::set_namer;
-use crate::dhcopy::context::BackupContext;
-use crate::dhcopy::copy_folder::{self, CopyConfig};
-use crate::dhcopy::size_check::calculate_total_size;
-use crate::dhcopy::space::ensure_space;
+use crate::context::{BackupContext, CopyConfig};
 use crate::disk_space;
 use crate::error::{BackupError, about};
 use crate::events::{Event, Frontend, Output};
@@ -16,6 +15,8 @@ use crate::report::backup_stats::{BackupStats, ReportInputs};
 use crate::report::counters::Op;
 use crate::report::environment::Environment;
 use crate::report::log::{LogFile, Logged, format_warnings};
+use crate::source::size_check::calculate_total_size;
+use crate::source::walk;
 use bytesize::ByteSize;
 
 /// Default for [`BackupOptions::memory_limit`]
@@ -69,7 +70,7 @@ impl BackupOptions {
 			("memory limit", ByteSize(self.memory_limit).to_string()),
 			(
 				"flush interval",
-				if !crate::dhcopy::flush::SUPPORTED {
+				if !crate::backup_disk::flush::SUPPORTED {
 					"off (not supported on this OS)".to_string()
 				} else if self.flush_interval == 0 {
 					"off".to_string()
@@ -329,7 +330,7 @@ fn copy_into_set(
 			.set_size_check(totals.bytes, totals.files, elapsed);
 	}
 
-	copy_folder::copy_folder(source_path, dest_path, context, copy_config)?;
+	walk::backup_folder(source_path, dest_path, context, copy_config)?;
 
 	// The MD5 list can be hundreds of MB; without it the set is unusable
 	if copy_config.options.auto_delete {
@@ -345,27 +346,5 @@ fn copy_into_set(
 		context.stats.set_md5_store_size(md5_metadata.len());
 	}
 	context.log.send(Event::Md5Saved { list, checksum });
-	Ok(())
-}
-
-/// Flush all buffered writes for the filesystem containing `path` to disk.
-#[cfg(target_os = "linux")]
-fn sync_filesystem(path: &Path) -> io::Result<()> {
-	rustix::fs::syncfs(fs::File::open(path)?)?;
-	Ok(())
-}
-
-/// Flush all buffered writes to disk: there's no syncfs, so every
-/// filesystem's
-#[cfg(all(unix, not(target_os = "linux")))]
-fn sync_filesystem(_path: &Path) -> io::Result<()> {
-	rustix::fs::sync();
-	Ok(())
-}
-
-/// Windows can only flush a whole volume as an administrator, so this
-/// leaves it to the system (eject the disk before unplugging it)
-#[cfg(windows)]
-fn sync_filesystem(_path: &Path) -> io::Result<()> {
 	Ok(())
 }

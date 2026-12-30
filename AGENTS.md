@@ -30,17 +30,20 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
 - `backup.rs` - One backup run: load existing sets, create the `wip_` set, copy, sync, rename, save stats
 - `events.rs` - `Event`, the `Frontend` trait, and the output thread that hands events to the frontend (ADR-007)
 - `error.rs` - `BackupError`; inside the engine it travels as an `io::Error`'s payload
-- `dhcopy/` - Copying the source into the new set
-  - `copy_folder.rs` - Walking the source: ignores, unreadable paths, folders, symlinks
-  - `copy_file.rs` - Backing up one file: decide whether it's unchanged, linked by content, or copied
-  - `context.rs` - `BackupContext`, the state carried through the walk
+- `context.rs` - `BackupContext`, the state carried through the walk, and `CopyConfig`
+- `source/` - The source being backed up
+  - `walk.rs` - Walking the source: ignores, unreadable paths, folders, symlinks
+  - `ignore_patterns.rs` - `.dhbignore` file parsing
+  - `size_check.rs` - Adding up the source first, for percentage and ETA
+- `file/` - Backing up one file
+  - `backup_file.rs` - Decide whether it's unchanged, linked by content, or copied, and do it
   - `data.rs` - Reading, hashing, streaming and sparse writing
   - `link.rs` - Hardlinking, and copying when an inode's link cap is reached
   - `metadata.rs` - Comparing and copying permissions and timestamps
-  - `space.rs` - Auto-deleting old sets to make room, just before writing
+- `backup_disk/` - The disk being backed up to
+  - `make_room.rs` - Auto-deleting old sets to make room, just before writing
   - `flush.rs` - Background flushes while writing (Linux)
-  - `size_check.rs` - Adding up the source first, for percentage and ETA
-  - `ignore_patterns.rs` - `.dhbignore` file parsing
+  - `sync.rs` - Making everything written durable before and after the set is renamed
 - `backup_sets/` - The sets on the backup disk
   - `backup_set.rs` - Listing backup sets, dated by name (a `dhb-set-` folder without a valid date is an error)
   - `choose_set_to_delete.rs` - Which set auto-delete removes next, weighted-random

@@ -17,16 +17,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::backup_disk::make_room::ensure_space;
 use crate::backup_sets::existing_sets::{ExistingSetFile, ExistingSets};
-use crate::dhcopy::context::BackupContext;
-use crate::dhcopy::copy_folder::CopyConfig;
-use crate::dhcopy::data::{Hasher, read_into_memory, stream_copy, write_from_memory};
-use crate::dhcopy::link::{LinkAttempt, LinkOutcome, link_or_copy, same_inode, try_link};
-use crate::dhcopy::metadata::{
+use crate::context::BackupContext;
+use crate::context::CopyConfig;
+use crate::events::{FileRecord, Outcome};
+use crate::file::data::{Hasher, read_into_memory, stream_copy, write_from_memory};
+use crate::file::link::{LinkAttempt, LinkOutcome, link_or_copy, same_inode, try_link};
+use crate::file::metadata::{
 	copy_file_metadata, files_match_by_mtime, same_metadata, sync_hardlink_metadata,
 };
-use crate::dhcopy::space::ensure_space;
-use crate::events::{FileRecord, Outcome};
 use crate::report::backup_stats::CurrentFile;
 use crate::report::counters::{Counters, FileCase, Op};
 
@@ -70,7 +70,7 @@ enum Placed {
 /// Back up one regular file. `src_metadata` is the source file's metadata,
 /// already looked up by the caller and reused here rather than looked up
 /// again (ADR-006, Stat once).
-pub fn copy_file(
+pub fn backup_file(
 	src_path: &Path,
 	src_metadata: &fs::Metadata,
 	dst_path: &Path,

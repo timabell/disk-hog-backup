@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::backup::BackupOptions;
 use crate::backup_sets::existing_sets::ExistingSets;
 use crate::backup_sets::md5_store::Md5Store;
 use crate::events::Log;
@@ -75,4 +76,11 @@ impl BackupContext {
 	pub fn md5_file_path(&self) -> std::path::PathBuf {
 		self.new_md5_store.md5_file_path()
 	}
+}
+
+/// Configuration for copying files into a backup set
+pub struct CopyConfig<'a> {
+	pub options: &'a BackupOptions,
+	/// Folder containing all the backup sets
+	pub backup_root: &'a str,
 }

@@ -2,9 +2,12 @@
 //! [`events::Frontend`] to [`backup::backup`] and is told what happens.
 
 pub mod backup;
+pub mod backup_disk;
 pub mod backup_sets;
-pub mod dhcopy;
+pub mod context;
 pub mod disk_space;
 pub mod error;
 pub mod events;
+pub mod file;
 pub mod report;
+pub mod source;

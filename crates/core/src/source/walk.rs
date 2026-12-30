@@ -1,35 +1,27 @@
 //! Backing up the source folder into a new set: walking it, skipping what's
 //! ignored or unreadable, recreating folders and symlinks, and handing each
-//! regular file to copy_file
+//! regular file to backup_file
 
 use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::backup::BackupOptions;
-use crate::dhcopy::context::BackupContext;
-use crate::dhcopy::copy_file::copy_file;
-use crate::dhcopy::ignore_patterns::{IgnoreManager, load_ignore_file};
+use crate::context::{BackupContext, CopyConfig};
 use crate::error::about;
+use crate::file::backup_file::backup_file;
 use crate::report::counters::Op;
+use crate::source::ignore_patterns::{IgnoreManager, load_ignore_file};
 
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 #[cfg(windows)]
 use std::os::windows::fs::{symlink_dir, symlink_file};
 
-/// Configuration for copying files into a backup set
-pub struct CopyConfig<'a> {
-	pub options: &'a BackupOptions,
-	/// Folder containing all the backup sets
-	pub backup_root: &'a str,
-}
-
 /// Copy the source folder into the new set at `dest_path`: folders and
-/// symlinks are recreated, files backed up one by one with copy_file, and
+/// symlinks are recreated, files backed up one by one with backup_file, and
 /// ignored and special paths listed at the end
-pub fn copy_folder(
+pub fn backup_folder(
 	source_path: &Path,
 	dest_path: &Path,
 	context: &mut BackupContext,
@@ -259,7 +251,7 @@ fn process_directory_recursive(
 				Err(e) => return Err(about(entry_path.display())(e)),
 			};
 			// Back up the file
-			if let Err(e) = copy_file(
+			if let Err(e) = backup_file(
 				&entry_path,
 				&metadata,
 				&entry_dest_path,

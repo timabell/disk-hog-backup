@@ -7,8 +7,8 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::Instant;
 
-use crate::dhcopy::copy_folder::CopyConfig;
-use crate::dhcopy::flush::Flusher;
+use crate::backup_disk::flush::Flusher;
+use crate::context::CopyConfig;
 use crate::report::backup_stats::BackupStats;
 use crate::report::counters::{Counters, Op};
 

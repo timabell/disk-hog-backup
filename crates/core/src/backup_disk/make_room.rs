@@ -5,7 +5,7 @@ use crate::error::BackupError;
 use std::io;
 use std::path::Path;
 
-use crate::dhcopy::context::BackupContext;
+use crate::context::BackupContext;
 use crate::report::counters::Op;
 
 /// Space kept free beyond what is about to be written, for directory
