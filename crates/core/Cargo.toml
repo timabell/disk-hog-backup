@@ -1,0 +1,24 @@
+[package]
+name = "disk-hog-backup-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The backup engine of disk-hog-backup, for its frontends to drive"
+publish = false
+
+[dependencies]
+bytesize.workspace = true
+chrono.workspace = true
+glob.workspace = true
+md5.workspace = true
+rand.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+sysinfo.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+rand_chacha.workspace = true
+tempfile.workspace = true

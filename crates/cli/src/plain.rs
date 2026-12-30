@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use bytesize::ByteSize;
 
-use crate::events::{Event, FileRecord, Frontend};
-use crate::report::backup_stats::{BackupStats, format_duration};
+use disk_hog_backup_core::events::{Event, FileRecord, Frontend};
+use disk_hog_backup_core::report::backup_stats::{BackupStats, format_duration};
 
 pub struct PlainFrontend {
 	out: BufWriter<Stderr>,
@@ -274,8 +274,8 @@ fn format_rate(bytes_per_sec: f64) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::events::{FileRecord, Outcome};
-	use crate::report::counters::FileCase;
+	use disk_hog_backup_core::events::{FileRecord, Outcome};
+	use disk_hog_backup_core::report::counters::FileCase;
 	use std::path::PathBuf;
 
 	#[test]

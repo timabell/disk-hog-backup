@@ -81,7 +81,7 @@ fn find_disk_for_path<'a>(disks: impl Iterator<Item = &'a Disk>, path: &Path) ->
 /// # Examples
 /// ```no_run
 /// use std::path::Path;
-/// use disk_hog_backup::disk_space::get_disk_space;
+/// use disk_hog_backup_core::disk_space::get_disk_space;
 ///
 /// let space = get_disk_space(Path::new("/home/user/backups"))?;
 /// println!("Available: {} bytes", space.available);

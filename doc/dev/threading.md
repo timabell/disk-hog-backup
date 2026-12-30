@@ -6,7 +6,7 @@ The multi-threaded pipeline this replaced (a reader, hasher and writer thread pe
 
 ## Per file
 
-From `src/dhcopy/copy_file.rs`:
+From `crates/core/src/dhcopy/copy_file.rs`:
 
 ```mermaid
 flowchart TD
@@ -31,7 +31,7 @@ flowchart TD
 
 ## Measurement
 
-Every call to either disk, every read, write and hash, is timed into the design report's counters (`src/report/counters.rs`). With one thread, the time categories add up to the run time, so the report shows where it went. The report's verdict says how much a hasher thread or a source/destination thread pair could save at most, which is how to tell whether to bring threads back.
+Every call to either disk, every read, write and hash, is timed into the design report's counters (`crates/core/src/report/counters.rs`). With one thread, the time categories add up to the run time, so the report shows where it went. The report's verdict says how much a hasher thread or a source/destination thread pair could save at most, which is how to tell whether to bring threads back.
 
 ## Output thread
 
