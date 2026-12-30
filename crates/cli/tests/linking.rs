@@ -3,7 +3,7 @@
 mod common;
 
 use common::{
-	create_test_file, create_tmp_folder, disk_hog_backup_cmd, get_backup_sets, get_inode,
+	create_test_file, create_tmp_folder, disk_hog_backup_cmd, file_identity, get_backup_sets,
 	run_backup_at, set_mtime, workload_count,
 };
 use std::fs;
@@ -11,7 +11,6 @@ use std::io;
 use std::path::Path;
 use std::time;
 
-#[cfg(unix)]
 #[test]
 fn test_hardlinking_in_second_backup_set() -> Result<(), Box<dyn std::error::Error>> {
 	// Set up source directory with two test files
@@ -104,16 +103,16 @@ fn test_hardlinking_in_second_backup_set() -> Result<(), Box<dyn std::error::Err
 	);
 
 	// Check if file2 is hardlinked (same inode) between backups
-	let first_inode = get_inode(&first_backup_file2)?;
-	let second_inode = get_inode(&second_backup_file2)?;
+	let first_inode = file_identity(&first_backup_file2)?;
+	let second_inode = file_identity(&second_backup_file2)?;
 	assert_eq!(
 		first_inode, second_inode,
 		"Unmodified file2 should be hardlinked (same inode) between backup sets"
 	);
 
 	// Check that file1 is NOT hardlinked (different inodes) between backups
-	let first_inode = get_inode(&first_backup_file1)?;
-	let second_inode = get_inode(&second_backup_file1)?;
+	let first_inode = file_identity(&first_backup_file1)?;
+	let second_inode = file_identity(&second_backup_file1)?;
 	assert_ne!(
 		first_inode, second_inode,
 		"Modified file1 should NOT be hardlinked (different inodes) between backup sets"
@@ -201,7 +200,6 @@ fn test_hardlinking_optimization() -> Result<(), Box<dyn std::error::Error>> {
 	Ok(())
 }
 
-#[cfg(unix)]
 #[test]
 fn test_hardlink_for_moved_file() -> Result<(), Box<dyn std::error::Error>> {
 	// When a file is moved/renamed between backups, it should be hardlinked
@@ -268,8 +266,8 @@ fn test_hardlink_for_moved_file() -> Result<(), Box<dyn std::error::Error>> {
 	);
 
 	// Verify the file is hardlinked to the first backup (same inode = same physical file)
-	let first_inode = get_inode(&first_backup_file)?;
-	let second_inode = get_inode(&second_backup_file)?;
+	let first_inode = file_identity(&first_backup_file)?;
+	let second_inode = file_identity(&second_backup_file)?;
 	assert_eq!(
 		first_inode, second_inode,
 		"Moved file should be hardlinked (same inode) to previous backup - content matches, just path changed"
@@ -293,8 +291,8 @@ fn test_duplicates_within_one_backup_are_linked() -> io::Result<()> {
 
 	let set = Path::new(&backup_root).join("dhb-set-20260201-100000");
 	assert_eq!(
-		get_inode(&set.join("a/photo.jpg"))?,
-		get_inode(&set.join("b/copy of photo.jpg"))?,
+		file_identity(&set.join("a/photo.jpg"))?,
+		file_identity(&set.join("b/copy of photo.jpg"))?,
 		"Identical files in one backup should share a copy"
 	);
 	assert_eq!(
@@ -400,15 +398,15 @@ fn test_large_files_whose_content_exists_are_linked() -> io::Result<()> {
 
 	let first = Path::new(&backup_root).join("dhb-set-20260301-100000");
 	let second = Path::new(&backup_root).join("dhb-set-20260302-100000");
-	let original = get_inode(&first.join("videos/clip.mp4"))?;
+	let original = file_identity(&first.join("videos/clip.mp4"))?;
 	assert_eq!(
-		get_inode(&first.join("videos/clip copy.mp4"))?,
+		file_identity(&first.join("videos/clip copy.mp4"))?,
 		original,
 		"Large duplicate within one backup should be linked"
 	);
 	for name in ["films/clip.mp4", "films/clip copy.mp4"] {
 		assert_eq!(
-			get_inode(&second.join(name))?,
+			file_identity(&second.join(name))?,
 			original,
 			"Moved large file {name} should be linked"
 		);
@@ -433,7 +431,6 @@ fn test_large_files_whose_content_exists_are_linked() -> io::Result<()> {
 	Ok(())
 }
 
-#[cfg(unix)]
 #[test]
 fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::error::Error>> {
 	// A file missing from the latest set but present in an older one should be linked
@@ -464,13 +461,13 @@ fn test_hardlinks_from_older_set_not_just_latest() -> Result<(), Box<dyn std::er
 	let first_set = Path::new(&backup_root).join("dhb-set-20260101-100000");
 	let third_set = Path::new(&backup_root).join("dhb-set-20260103-100000");
 	assert_eq!(
-		get_inode(&first_set.join("photos/pic.jpg"))?,
-		get_inode(&third_set.join("photos/pic.jpg"))?,
+		file_identity(&first_set.join("photos/pic.jpg"))?,
+		file_identity(&third_set.join("photos/pic.jpg"))?,
 		"Same path in older set should be hardlinked"
 	);
 	assert_eq!(
-		get_inode(&first_set.join("renamed/before.txt"))?,
-		get_inode(&third_set.join("elsewhere/after.txt"))?,
+		file_identity(&first_set.join("renamed/before.txt"))?,
+		file_identity(&third_set.join("elsewhere/after.txt"))?,
 		"Moved file found in older set should be hardlinked"
 	);
 
@@ -542,8 +539,8 @@ fn test_hardlinked_file_metadata_matches_source() -> Result<(), Box<dyn std::err
 
 	let backed_up = second_set.join("chmodded.txt");
 	assert_eq!(
-		get_inode(&first_set.join("chmodded.txt"))?,
-		get_inode(&backed_up)?,
+		file_identity(&first_set.join("chmodded.txt"))?,
+		file_identity(&backed_up)?,
 		"Same content should be hardlinked"
 	);
 	assert_eq!(
@@ -554,8 +551,8 @@ fn test_hardlinked_file_metadata_matches_source() -> Result<(), Box<dyn std::err
 
 	let backed_up = second_set.join("new/moved.txt");
 	assert_eq!(
-		get_inode(&first_set.join("old/moved.txt"))?,
-		get_inode(&backed_up)?,
+		file_identity(&first_set.join("old/moved.txt"))?,
+		file_identity(&backed_up)?,
 		"Moved file with same content should be hardlinked"
 	);
 	assert_eq!(
@@ -595,7 +592,7 @@ fn test_full_hash_detects_change_hidden_by_restored_mtime() -> Result<(), Box<dy
 	run_backup_at(&source, &backup_root, "2026-01-02T10:00:00Z").success();
 	let first = Path::new(&backup_root).join("dhb-set-20260101-100000/sneaky.txt");
 	let second = Path::new(&backup_root).join("dhb-set-20260102-100000/sneaky.txt");
-	assert_eq!(get_inode(&first)?, get_inode(&second)?);
+	assert_eq!(file_identity(&first)?, file_identity(&second)?);
 	assert_eq!(fs::read_to_string(&second)?, "original");
 
 	// --full-hash: the changed content is noticed and copied
@@ -609,7 +606,7 @@ fn test_full_hash_detects_change_hidden_by_restored_mtime() -> Result<(), Box<dy
 		.assert()
 		.success();
 	let third = Path::new(&backup_root).join("dhb-set-20260103-100000/sneaky.txt");
-	assert_ne!(get_inode(&first)?, get_inode(&third)?);
+	assert_ne!(file_identity(&first)?, file_identity(&third)?);
 	assert_eq!(fs::read_to_string(&third)?, "MODIFIED");
 
 	Ok(())
@@ -634,7 +631,7 @@ fn test_full_hash_still_hardlinks_unchanged_files() -> Result<(), Box<dyn std::e
 
 	let first = Path::new(&backup_root).join("dhb-set-20260101-100000/same.txt");
 	let second = Path::new(&backup_root).join("dhb-set-20260102-100000/same.txt");
-	assert_eq!(get_inode(&first)?, get_inode(&second)?);
+	assert_eq!(file_identity(&first)?, file_identity(&second)?);
 
 	Ok(())
 }

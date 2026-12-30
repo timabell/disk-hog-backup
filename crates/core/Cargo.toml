@@ -18,6 +18,9 @@ sysinfo.workspace = true
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs"] }
 
+[target.'cfg(windows)'.dependencies]
+same-file = "1.0.6"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
 

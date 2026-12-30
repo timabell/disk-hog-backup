@@ -9,19 +9,29 @@ use std::time::Instant;
 use crate::report::backup_stats::BackupStats;
 use crate::report::counters::{Counters, Op};
 
-/// Whether the file at `path` is the copy with `metadata`
-pub(super) fn same_inode(metadata: &fs::Metadata, path: &Path, counters: &Counters) -> bool {
+/// Whether the file at `path` is the copy at `copy`, whose `metadata` is
+/// already known
+pub(super) fn same_inode(
+	copy: &Path,
+	metadata: &fs::Metadata,
+	path: &Path,
+	counters: &Counters,
+) -> bool {
 	#[cfg(unix)]
 	{
 		use std::os::unix::fs::MetadataExt;
+		let _ = copy;
 		counters
 			.time(Op::DstMeta, || fs::metadata(path))
 			.is_ok_and(|other| other.dev() == metadata.dev() && other.ino() == metadata.ino())
 	}
 	#[cfg(not(unix))]
 	{
-		let _ = (metadata, path, counters);
-		false
+		// std can't tell which file metadata is of on Windows yet
+		let _ = metadata;
+		counters
+			.time(Op::DstMeta, || same_file::is_same_file(copy, path))
+			.unwrap_or(false)
 	}
 }
 
@@ -99,18 +109,10 @@ fn link_or_copy_with(
 	}
 }
 
-// Helper function to create a hardlink (or copy on non-Unix platforms)
+/// Hardlink `dst` to `src` (NTFS has hardlinks too; FAT and exFAT don't,
+/// so a backup disk must not use them)
 fn create_hardlink(src: &Path, dst: &Path) -> io::Result<()> {
-	#[cfg(unix)]
-	{
-		fs::hard_link(src, dst)
-	}
-
-	#[cfg(not(unix))]
-	{
-		fs::copy(src, dst)?;
-		Ok(())
-	}
+	fs::hard_link(src, dst)
 }
 
 #[cfg(test)]
