@@ -10,19 +10,15 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/timabell/disk-hog-backup"
 
 [workspace.dependencies]
+# Only what more than one crate uses; the rest are in their own crate's manifest
 disk-hog-backup-core = { path = "crates/core" }
 disk-hog-backup = { path = "crates/cli" }
 bytesize = "2.9"
 chrono = "0.4.46"
 clap = { version = "4.6.10", features = ["derive"] }
-glob = "0.3.4"
 libc = "0.2.192"
-md5 = "0.8.1"
 rand = "0.10.5"
-ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 rustix = "1.1.7"
 sysinfo = "0.40"
 assert_cmd = "2.2.2"
-rand_chacha = "0.10"
-regex = "1"
 tempfile = "3.27.0"

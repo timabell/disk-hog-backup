@@ -23,5 +23,5 @@ rustix = { workspace = true, features = ["termios"] }
 assert_cmd.workspace = true
 libc.workspace = true
 rand.workspace = true
-regex.workspace = true
+regex = "1"
 sysinfo.workspace = true
