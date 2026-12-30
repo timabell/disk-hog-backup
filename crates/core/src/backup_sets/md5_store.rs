@@ -1,7 +1,7 @@
+use super::md5_line;
 use crate::error::{BackupError, about};
 use md5::Context as Md5Context;
 use std::collections::HashMap;
-use std::fmt::Write as FmtWrite;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -79,7 +79,7 @@ impl Md5Store {
 				continue;
 			}
 
-			let Some((hash, path)) = Self::parse_md5_line(&line) else {
+			let Some((hash, path)) = md5_line::parse(&line) else {
 				return Err(io::Error::new(
 					io::ErrorKind::InvalidData,
 					format!(
@@ -116,29 +116,7 @@ impl Md5Store {
 		entries.sort_by(|a, b| a.0.cmp(b.0));
 
 		for (path, hash) in entries {
-			let path_str = path.to_string_lossy();
-			let hash_hex = hash.iter().fold(String::with_capacity(32), |mut acc, &b| {
-				write!(acc, "{:02x}", b).unwrap();
-				acc
-			});
-
-			// Escape special characters in the path using backslash escaping (similar to GNU md5sum)
-			// First escape backslashes, then escape newlines and carriage returns
-			let escaped_path = path_str
-				.replace('\\', "\\\\")
-				.replace('\n', "\\n")
-				.replace('\r', "\\r");
-
-			// Check if the path contains special characters that need escaping
-			let needs_escaping =
-				path_str.contains('\\') || path_str.contains('\n') || path_str.contains('\r');
-
-			// Add a leading backslash for filenames with special characters, matching GNU md5sum behavior
-			if needs_escaping {
-				writeln!(file, "\\{}  {}", hash_hex, escaped_path)?;
-			} else {
-				writeln!(file, "{}  {}", hash_hex, escaped_path)?;
-			}
+			writeln!(file, "{}", md5_line::format(path, hash))?;
 		}
 
 		// Flush explicitly: errors (e.g. disk full) are lost if left to drop
@@ -174,80 +152,6 @@ impl Md5Store {
 }
 
 impl Md5Store {
-	fn parse_md5_line(line: &str) -> Option<([u8; 16], PathBuf)> {
-		// Check if the line starts with a backslash (indicating special characters)
-		let line = if let Some(stripped) = line.strip_prefix('\\') {
-			stripped // Remove the leading backslash
-		} else {
-			line
-		};
-
-		let parts: Vec<&str> = line.splitn(2, "  ").collect();
-		if parts.len() != 2 {
-			return None;
-		}
-
-		let hex_hash = parts[0];
-		let escaped_path = parts[1];
-
-		if hex_hash.len() != 32 {
-			return None;
-		}
-
-		// Parse the hash
-		let mut hash = [0u8; 16];
-		for i in 0..16 {
-			let byte_str = &hex_hash[i * 2..i * 2 + 2];
-			match u8::from_str_radix(byte_str, 16) {
-				Ok(byte) => hash[i] = byte,
-				Err(_) => return None,
-			}
-		}
-
-		// Unescape the path
-		let unescaped_path = Self::unescape_path(escaped_path);
-
-		Some((hash, PathBuf::from(unescaped_path)))
-	}
-
-	fn unescape_path(escaped_path: &str) -> String {
-		let mut unescaped_path = String::new();
-		let mut i = 0;
-		let chars: Vec<char> = escaped_path.chars().collect();
-
-		while i < chars.len() {
-			let c = chars[i];
-			if c == '\\' && i + 1 < chars.len() {
-				// Check for escaped characters
-				let next_char = chars[i + 1];
-				match next_char {
-					'n' => {
-						unescaped_path.push('\n');
-						i += 2;
-					}
-					'r' => {
-						unescaped_path.push('\r');
-						i += 2;
-					}
-					'\\' => {
-						unescaped_path.push('\\');
-						i += 2;
-					}
-					_ => {
-						// Not a special escape sequence, just a backslash
-						unescaped_path.push('\\');
-						i += 1;
-					}
-				}
-			} else {
-				unescaped_path.push(c);
-				i += 1;
-			}
-		}
-
-		unescaped_path
-	}
-
 	fn create_md5_checksum_of_md5_file(md5_file_path: &Path) -> io::Result<PathBuf> {
 		// The checksum file is named after the md5 file with .md5 appended
 		// e.g., dhb-set-test.md5 -> dhb-set-test.md5.md5
@@ -263,15 +167,12 @@ impl Md5Store {
 		hasher.consume(&md5_content);
 		let result = hasher.finalize();
 
-		let hash_hex = result
-			.iter()
-			.fold(String::with_capacity(32), |mut acc, &b| {
-				write!(acc, "{:02x}", b).unwrap();
-				acc
-			});
-
 		let mut file = File::create(&md5_checksum_path)?;
-		writeln!(file, "{}  {}", hash_hex, md5_file_name)?;
+		writeln!(
+			file,
+			"{}",
+			md5_line::format(Path::new(md5_file_name.as_ref()), &result.0)
+		)?;
 
 		Ok(md5_checksum_path)
 	}
@@ -403,12 +304,7 @@ mod tests {
 		hasher.consume(&md5_content);
 		let result = hasher.finalize();
 
-		let expected_hash = result
-			.iter()
-			.fold(String::with_capacity(32), |mut acc, &b| {
-				write!(acc, "{:02x}", b).unwrap();
-				acc
-			});
+		let expected_hash = format!("{:x}", result);
 
 		let checksum_content = std::fs::read_to_string(&md5_checksum_path).unwrap();
 		let actual_hash = checksum_content.split("  ").next().unwrap();

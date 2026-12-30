@@ -49,7 +49,8 @@ A Cargo workspace. The engine knows nothing about how it's shown, so other front
   - `backup_set.rs` - Listing backup sets, dated by name (a `dhb-set-` folder without a valid date is an error)
   - `choose_set_to_delete.rs` - Which set auto-delete removes next, weighted-random
   - `delete_set.rs` - Deleting a set, keeping its stats and log
-  - `md5_store.rs` - MD5 hash file storage and lookup
+  - `md5_store.rs` - Each set's MD5 list: loading, looking up, saving, and its checksum
+  - `md5_line.rs` - One line of an MD5 list, in `md5sum`'s format with its escapes
   - `existing_sets.rs` - Index of all existing sets' MD5 lists, used to find hardlink sources in any set (not just the latest)
 - `report/` - What a run measures and reports (ADR-006)
   - `backup_stats/` - `BackupStats`, shared by the copy and output threads, and sampled by frontends for progress; `summary.rs` formats the summary saved with each set
