@@ -7,7 +7,25 @@ mod common;
 use common::{create_tmp_folder, disk_hog_backup_cmd, get_backup_sets};
 use std::fs;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+
+/// Whether a file takes up less space than its length, i.e. has holes
+fn is_sparse(metadata: &fs::Metadata) -> bool {
+	metadata.blocks() * 512 < metadata.len()
+}
+
+/// Whether the filesystem made the test's source file sparse. Not all do:
+/// APFS decides for itself, and on some Macs doesn't for holes under 16 MB
+/// (<https://eclecticlight.co/2024/06/08/apfs-how-sparse-files-work/>), so
+/// whether the backup is sparse can only be checked where the source is.
+fn source_is_sparse(metadata: &fs::Metadata) -> bool {
+	let sparse = is_sparse(metadata);
+	if !sparse {
+		eprintln!("This filesystem didn't make the source sparse; not checking the backup is");
+	}
+	sparse
+}
 
 #[test]
 fn test_sparse_file_preservation() -> io::Result<()> {
@@ -20,7 +38,6 @@ fn test_sparse_file_preservation() -> io::Result<()> {
 
 fn check_sparse_file_preservation(memory_limit: &str) -> io::Result<()> {
 	use std::io::{Seek, SeekFrom, Write};
-	use std::os::unix::fs::MetadataExt;
 
 	// Create source folder
 	let source = create_tmp_folder("sparse_source")?;
@@ -48,12 +65,7 @@ fn check_sparse_file_preservation(memory_limit: &str) -> io::Result<()> {
 		4096 + 1024 * 1024 + 4096,
 		"Source apparent size should be 4KB + 1MB + 4KB"
 	);
-	assert!(
-		src_actual_size < src_apparent_size,
-		"Source file should be sparse (actual {} < apparent {})",
-		src_actual_size,
-		src_apparent_size
-	);
+	let check_sparse = source_is_sparse(&src_metadata);
 
 	// Create backup destination
 	let backup_root = create_tmp_folder("sparse_backups")?;
@@ -94,6 +106,9 @@ fn check_sparse_file_preservation(memory_limit: &str) -> io::Result<()> {
 		dst_apparent_size, src_apparent_size,
 		"Backup apparent size should match source"
 	);
+	if !check_sparse {
+		return Ok(());
+	}
 	assert!(
 		dst_actual_size < dst_apparent_size,
 		"Backup file should be sparse (actual {} < apparent {})",
@@ -117,7 +132,6 @@ fn check_sparse_file_preservation(memory_limit: &str) -> io::Result<()> {
 fn test_sparse_file_trailing_zeros() -> io::Result<()> {
 	// Test that files with trailing zeros (hole at end) are handled correctly
 	use std::io::{Seek, SeekFrom, Write};
-	use std::os::unix::fs::MetadataExt;
 
 	let source = create_tmp_folder("sparse_trailing_source")?;
 
@@ -137,10 +151,7 @@ fn test_sparse_file_trailing_zeros() -> io::Result<()> {
 	let src_metadata = fs::metadata(&sparse_file_path)?;
 	let expected_size = 4096 + 512 * 1024;
 	assert_eq!(src_metadata.len(), expected_size as u64);
-	assert!(
-		src_metadata.blocks() * 512 < src_metadata.len(),
-		"Source should be sparse"
-	);
+	let check_sparse = source_is_sparse(&src_metadata);
 
 	let backup_root = create_tmp_folder("sparse_trailing_backups")?;
 
@@ -171,7 +182,7 @@ fn test_sparse_file_trailing_zeros() -> io::Result<()> {
 
 	// Verify backup is sparse
 	assert!(
-		dst_metadata.blocks() * 512 < dst_metadata.len(),
+		!check_sparse || is_sparse(&dst_metadata),
 		"Backup should be sparse"
 	);
 
@@ -181,7 +192,6 @@ fn test_sparse_file_trailing_zeros() -> io::Result<()> {
 #[test]
 fn test_sparse_file_all_zeros() -> io::Result<()> {
 	// Test that a file entirely of zeros becomes sparse in backup
-	use std::os::unix::fs::MetadataExt;
 
 	let source = create_tmp_folder("sparse_zeros_source")?;
 

@@ -97,6 +97,11 @@ fn test_backup_stats_functionality() -> io::Result<()> {
 	)
 	.unwrap()
 	.replace_all(&normalized, "X.X XB $3");
+	// Whether the run used or freed space depends on what else is writing
+	// to the disk (e.g. on a CI machine)
+	let normalized = Regex::new(r"(?m)^  Backup (?:used: .* additional space|freed: .* space)$")
+		.unwrap()
+		.replace_all(&normalized, "  Backup used or freed: X");
 	// Also normalize the MD5 store line which ends with just the size
 	let normalized = Regex::new(r"(MD5 store:\s+)\d+(?:\.\d+)? (?:GiB|MiB|KiB|GB|MB|KB|B)")
 		.unwrap()
@@ -147,7 +152,7 @@ Backup Set Stats:
 Disk Space:
   Initial:    X.X XB used of X.X XB total (X.X XB available)
   Final:      X.X XB used of X.X XB total (X.X XB available)
-  Backup used: X.X XB additional space
+  Backup used or freed: X
   MD5 store:   X.X XB
 
 Backup Disk:
